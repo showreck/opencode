@@ -10,7 +10,10 @@ use super::ComposerHost;
 
 const UNDO_ID: &str = "composer-undo";
 const REDO_ID: &str = "composer-redo";
-#[cfg(not(target_arch = "wasm32"))]
+// UIKit's native edit menu recognizes Paste by Rune's standard action ID.
+#[cfg(target_os = "ios")]
+const PASTE_ID: &str = "paste";
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 const PASTE_ID: &str = "composer-paste";
 const PASTE_PLAIN_ID: &str = "composer-paste-plain";
 
