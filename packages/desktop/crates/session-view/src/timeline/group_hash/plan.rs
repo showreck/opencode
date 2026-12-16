@@ -262,7 +262,7 @@ pub(crate) fn resolve<'a, S: TimelineHost>(
     let edits = scripts && detail.placement(crate::detail::Category::Edit) != crate::detail::Placement::Hidden;
     let version = s.transcript_version(session);
     let mut h = DefaultHasher::new();
-    (key, start, live, after, detail, opencode_i18n::locale().id(),
+    (key, start, live, after, detail, s.compact_activity_rows(), opencode_i18n::locale().id(),
         opencode_ui::readability::stamp(), rune::text::font_epoch(), s.wrap_code_blocks(), s.session_directory(session)).hash(&mut h);
     let id = h.finish();
     let mut prefix = None;

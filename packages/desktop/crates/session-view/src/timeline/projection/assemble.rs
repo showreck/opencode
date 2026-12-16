@@ -25,7 +25,7 @@ impl Projection {
         turns: Vec<TurnMeta>,
         prev: Option<&Projection>,
         t: &Transcript,
-        tiles: bool,
+        layout: crate::style::Rows,
         same: Option<u64>,
         older: bool,
         heights: HeightsMeta,
@@ -53,7 +53,7 @@ impl Projection {
             stable_rows: heights.stable_rows,
             stamp_settled_rows: heights.stamp_settled_rows,
         };
-        p.seams = p.space_seams(t, tiles, prev);
+        p.seams = p.space_seams(t, layout, prev);
         // The first row with messages still to land above takes no room over it: the row that
         // lands above it brings the room between them (`rhythm::space_at`), so the first row is
         // the same row before and after (official `packages/app/AGENTS.md`, "Rows that load
@@ -93,7 +93,7 @@ impl Projection {
     /// Where two chunks meet, each chunk spaced its rows among themselves: the last row of the one
     /// above and the first of the one below learn what's beside them (`dividers`, `rhythm`).
     /// Unchanged `Rc::ptr_eq` chunk pairs reuse their previously computed seam rows directly.
-    fn space_seams(&self, t: &Transcript, tiles: bool, prev: Option<&Projection>) -> Vec<(usize, Rc<RowSpec>)> {
+    fn space_seams(&self, t: &Transcript, layout: crate::style::Rows, prev: Option<&Projection>) -> Vec<(usize, Rc<RowSpec>)> {
         let mut out: Vec<(usize, Rc<RowSpec>)> = Vec::new();
         for (k, &seam) in self.starts.iter().enumerate().skip(1).filter(|&(_, &s)| s > 0 && s < self.len) {
             let tail = if matches!(self.base(seam).map(|r| &r.content), Some(RowContent::Gap { .. })) { 2 } else { 1 };
@@ -122,7 +122,7 @@ impl Projection {
             let mut window: Vec<RowSpec> = (from..to).filter_map(|i| self.base(i).cloned()).collect();
             let at = seam - 1 - from..end_idx - from;
             dividers::stack_at(t, &mut window, at.clone());
-            rhythm::space_at(t, tiles, &mut window, at.clone());
+            rhythm::space_at(t, layout, &mut window, at.clone());
             out.extend(at.map(|j| (from + j, Rc::new(window[j].clone()))));
         }
         out
@@ -337,6 +337,6 @@ pub(super) fn assemble(t: &Transcript, inp: &Inputs, mut k: Session) -> Session 
         stable_rows,
         stamp_settled_rows,
     };
-    k.rows = Rc::new(Projection::new(spans, turns, prev, t, inp.timeline_tiles(), same, older, heights));
+    k.rows = Rc::new(Projection::new(spans, turns, prev, t, inp.layout(), same, older, heights));
     k
 }

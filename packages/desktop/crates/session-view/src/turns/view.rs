@@ -10,7 +10,7 @@ use std::rc::Rc;
 use rune::{El, col};
 
 use super::blocks::{
-    file_run_foot_is_flush, file_run_head_is_card, file_runs_owned, file_step_is_card,
+    file_run_foot_is_flush, file_run_head_is_card, file_runs_owned,
     prefixed_file_key, thoughts_in_row, with_key,
 };
 use super::labels::{activity_words, used_words};
@@ -19,25 +19,9 @@ use super::{Loc, Step, call, file_like, grouped_read, named_skill, source_call_i
 use crate::TimelineHost;
 use crate::activity::{event_row, events, label as activity};
 use crate::palette::Pal;
+use crate::style::Rows;
 
-/// Between an open group's label and its first step, and between items inside an open group:
-/// 16 from text to text (`--tool-content-gap: var(--timeline-gap-s)`,
-/// `context-tool-group-list { gap: var(--timeline-gap-s) }`, `timeline-next.css:416,426-427,475-486`,
-/// `opencode#67760`).
-const GROUP_GAP: f32 = crate::timeline::rhythm::S;
 const STEP_INSET: f32 = 14.0;
-/// A 28 pt trigger's empty vertical overhang on each side of its 16 pt line
-/// (`timeline-next.css:402` uses `padding-block: 6px; margin-block: -6px`; Rune keeps the 28 pt
-/// box and subtracts each row's overhang from the gap between rows).
-pub(super) use crate::style::TRIGGER_INSET;
-/// Solid room below an open group's 28 pt trigger to where its first item's visible content (and
-/// any stuck file header) starts: `GROUP_GAP` less the trigger's 6 pt bottom overhang
-/// (`timeline-next.css:487-494`, `16 + 6 + 20 = 42` total below `sticky_top`).
-const HEADER_PAD: f32 = GROUP_GAP - TRIGGER_INSET;
-/// Conservative minimum vertical stride of one planned row inside an open group: a 28 pt trigger
-/// plus its 4 pt inter-row gap (`GROUP_GAP - 2 * TRIGGER_INSET`, 16 pt text-to-text). Used both
-/// for the pinned-end tall-open tail glide and as the collapse sweep fallback.
-pub(super) const ROW_MIN_H: f32 = 28.0 + (GROUP_GAP - 2.0 * TRIGGER_INSET);
 
 /// The folded row (`ContextGroup`): its label, and when open, every step in order, 14 in from a
 /// line 2 in from its edge (`timeline-next.css`, nested content). Plain reads in a row share a
@@ -86,7 +70,7 @@ pub fn group<S: TimelineHost>(
             .iter()
             .filter(|e| e.title.is_some())
             .count() as f32
-            * ROW_MIN_H;
+            * Rows::of(s).stride();
         let (rk, hk, dk) = (key.to_owned(), format!("{key}/trigger"), disclosure.clone());
         let (rk2, hk2, dk2) = (rk.clone(), hk.clone(), disclosure.clone());
         return event_row::view(
@@ -168,7 +152,8 @@ fn draw_group<S: TimelineHost>(
         && !s.reduced_motion();
     let press_key = key.to_owned();
     let press_session = session.to_owned();
-    let mut trigger = chrome::group_trigger_face(p, heading.text(), open, animate).on_press(
+    let rows = Rows::of(s);
+    let mut trigger = chrome::group_trigger_face(p, heading.text(), open, animate, rows).on_press(
         move |s: &mut S, tx: &mut rune::Tx| {
             super::heights::press_group(s, tx, &press_session, &press_key);
         },
@@ -178,7 +163,7 @@ fn draw_group<S: TimelineHost>(
     let mut trigger_anchor = None;
     if open || shutting {
         let sticky = crate::style::sticky_top();
-        trigger = chrome::apply_open_trigger_chrome(p, trigger, sticky, files, open_thought);
+        trigger = chrome::apply_open_trigger_chrome(p, trigger, sticky, files, open_thought, rows);
         let spring = crate::disclosure::springing(s).then(|| crate::disclosure::fold(s.knobs()));
         let (anc, tracked) = with_key(format_args!("{key}/trigger"), |hk| {
             s.ends()
@@ -189,12 +174,28 @@ fn draw_group<S: TimelineHost>(
         trigger_anchor = Some(anc);
         trigger = tracked;
     }
+    let label = if rows.compact { &Pal { text: p.muted, ..*p } } else { p };
     let words = match heading {
-        Heading::Activity { activity, script_failed } => activity_words(s, p, session, key, activity, live, *script_failed),
-        Heading::Notice(n) => n.words(p),
-        Heading::Used(l) => used_words(s, p, key, l, live),
+        Heading::Activity { activity, script_failed } => activity_words(s, label, session, key, activity, live, *script_failed),
+        Heading::Notice(n) => n.words(label),
+        Heading::Used(l) => used_words(s, label, key, l, live),
     };
-    trigger = chrome::finish_group_trigger(p, trigger, words, open);
+    if rows.compact {
+        let (name, failed) = match heading {
+            Heading::Activity { activity, script_failed } => {
+                let name = match activity.cars.first().map(|car| car.id.as_str()) {
+                    Some("edit") => "edit",
+                    Some("run") => "shell",
+                    Some("explore") => activity.main_clauses.first().map_or("search", |c| c.id.as_str()),
+                    _ => "group",
+                };
+                (name, *script_failed)
+            }
+            _ => ("group", false),
+        };
+        trigger = trigger.children(rows.icon(p, name, failed));
+    }
+    trigger = chrome::finish_group_trigger(p, trigger, words, open, rows);
     let mut c = col()
         .w_full()
         .min_w(0.0)
@@ -230,6 +231,7 @@ fn draw_group<S: TimelineHost>(
         let version = chrome::hash_group_rows_version(
             key,
             keys,
+            rows.compact,
             flat,
             flatten,
             plan.deps.media_stamp(s, session),
@@ -243,7 +245,7 @@ fn draw_group<S: TimelineHost>(
         let list = chrome::group_rows_list_base(s.knobs(), win.settling_tail)
             .virtual_rows_key_with(
                 count,
-                36.0,
+                if rows.compact { rows.stride() } else { 36.0 },
                 move |_: &S, j, emit| emit(row_keys.keys[skip + j].as_str()),
                 move |s: &S, j| {
                     crate::style::set_sticky_top(top);
@@ -411,38 +413,18 @@ pub(super) fn run_events(steps: &[Step]) -> Vec<events::Event> {
     steps.iter().filter_map(activity::step_event).collect()
 }
 
-/// How far inside its box an open group's row visually starts (`TRIGGER_INSET` for a 28 pt
-/// trigger, `0.0` for a bordered file card, top half-leading for commentary prose).
-pub(super) fn step_head(steps: &[Step]) -> f32 {
-    let Some(first) = steps.first() else {
-        return TRIGGER_INSET;
-    };
-    match first {
-        st if is_work(st) => TRIGGER_INSET,
-        Step::Thought { .. } => TRIGGER_INSET,
-        Step::Notice(_) => 0.0,
-        Step::Text { body } => crate::timeline::rhythm::prose_top_inset_prose(body),
-        st if grouped_read(st) || named_skill(st) => TRIGGER_INSET,
-        _ if file_like(first) => {
-            if file_run_head_is_card(steps) {
-                0.0
-            } else {
-                TRIGGER_INSET
-            }
-        }
-        st if st.tool_ref().is_some() => TRIGGER_INSET,
-        Step::Change { .. } => {
-            if file_step_is_card(first) {
-                0.0
-            } else {
-                TRIGGER_INSET
-            }
-        }
-        _ => TRIGGER_INSET,
+/// A trigger's top inset, a card's flush edge, or the half-leading of commentary prose.
+pub(super) fn step_head(steps: &[Step], rows: Rows) -> f32 {
+    match steps.first() {
+        Some(st) if is_work(st) => rows.inset(),
+        Some(Step::Notice(_)) => 0.0,
+        Some(Step::Text { body }) => crate::timeline::rhythm::prose_top_inset_prose(body),
+        Some(st) if file_like(st) && file_run_head_is_card(steps) => 0.0,
+        _ => rows.inset(),
     }
 }
 
-/// How far inside its box an open group's row visually ends (`TRIGGER_INSET` for a 28 pt
+/// How far inside its box an open group's row visually ends (the inset for a
 /// trigger or thought row whose open prose trim lives inside `body_slot`; `0.0` for a card,
 /// flat/open execute, or open tool body; bottom half-leading for commentary prose).
 pub(super) fn step_foot<S: TimelineHost>(
@@ -453,21 +435,16 @@ pub(super) fn step_foot<S: TimelineHost>(
     after_ids: &std::collections::HashSet<&str>,
     output_after: &std::collections::HashMap<String, crate::tools::script::ScriptOutputMeta<&str>>,
 ) -> f32 {
-    let Some(first) = steps.first() else {
-        return TRIGGER_INSET;
-    };
+    let inset = Rows::of(s).inset();
+    let Some(first) = steps.first() else { return inset };
     match first {
-        st if is_work(st) => TRIGGER_INSET,
-        Step::Thought { .. } => TRIGGER_INSET,
+        st if is_work(st) => inset,
+        Step::Thought { .. } => inset,
         Step::Notice(_) => 0.0,
         Step::Text { body } => body.with_str(crate::timeline::rhythm::prose_bottom_trim),
-        st if grouped_read(st) || named_skill(st) => TRIGGER_INSET,
+        st if grouped_read(st) || named_skill(st) => inset,
         _ if file_like(first) => {
-            if file_run_foot_is_flush(steps, output_after) {
-                0.0
-            } else {
-                TRIGGER_INSET
-            }
+            if file_run_foot_is_flush(steps, output_after) { 0.0 } else { inset }
         }
         st if st.tool_ref().is_some() => {
             let id = st.tool_ref().map_or("", |t| t.id);
@@ -481,17 +458,10 @@ pub(super) fn step_foot<S: TimelineHost>(
             {
                 0.0
             } else {
-                TRIGGER_INSET
+                inset
             }
         }
-        Step::Change { .. } => {
-            if file_run_foot_is_flush(steps, output_after) {
-                0.0
-            } else {
-                TRIGGER_INSET
-            }
-        }
-        _ => TRIGGER_INSET,
+        _ => inset,
     }
 }
 
@@ -531,8 +501,7 @@ fn step_item<S: TimelineHost>(
                     crate::disclosure::collapse::<S>(key.clone(), false, hold),
                 ))
         }
-        // A 28 pt thought trigger has `TRIGGER_INSET` (6 pt) top overhang above its 16 pt line, so
-        // subtracting it aligns the stuck trigger with its resting spot `GROUP_GAP` under the group
+        // Subtract the thought trigger's top inset to align its stuck and resting spots under the group
         // header with zero jump. Inside an open group, the nested row's key is its own `r-*` key.
         Step::Thought { msg, index, .. } => with_key(format_args!("r-{msg}-{index}"), |rkey| {
             thoughts_in_row(
@@ -543,7 +512,7 @@ fn step_item<S: TimelineHost>(
                 live,
                 false,
                 fade,
-                (cx.sticky - TRIGGER_INSET).max(0.0),
+                (cx.sticky - Rows::of(s).sticky_trim()).max(0.0),
                 Some(rkey),
             )
         }),

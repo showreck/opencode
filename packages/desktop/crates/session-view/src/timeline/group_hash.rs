@@ -223,7 +223,7 @@ pub(super) fn of<S: TimelineHost>(
     let edits = script_diffs && detail.placement(crate::detail::Category::Edit) != crate::detail::Placement::Hidden;
     // Stop changes foreground ownership before any part changes. Keep this bit
     // outside the transcript cache; a closed step already hashes its completion.
-    let executing = group && s.timeline_tiles()
+    let executing = group && crate::style::Rows::of(s).tiles
         && matches!(t.messages[range.clone()].last(), Some(Message::Assistant(a)) if a.completed.is_none())
         && s.is_session_executing(&t.session);
     let Some(version) = s.transcript_version(&t.session) else {
@@ -629,7 +629,7 @@ pub(super) fn calls_aux_stamp<S: TimelineHost>(s: &S, steps: &[Step<'_>]) -> u64
 
 pub(super) type LookStamp = (usize, u64, bool, bool, bool, u16, &'static str, [bool; 5], u64, [u64; 2]);
 pub(super) type BaseStamp<'a> = (&'a str, LookStamp, u64, [u32; 2], bool);
-pub(super) type TurnStamp<'a> = (BaseStamp<'a>, [u32; 4], crate::detail::Detail, [bool; 7], u16, u64);
+pub(super) type TurnStamp<'a> = (BaseStamp<'a>, [u32; 4], crate::detail::Detail, [bool; 8], u16, u64);
 pub(super) type SubagentRowStamp = (Option<String>, bool, u64, Option<(u8, Option<i64>, bool)>);
 pub(super) type ToolsAuxStamp<'a> = (Option<&'a str>, u64, u64, u64);
 
@@ -722,7 +722,7 @@ pub(super) fn events_tile_stamp<S: TimelineHost>(
     messages: &[Message],
     script_diffs: bool,
 ) -> Option<u64> {
-    if !s.timeline_tiles() {
+    if !crate::style::Rows::of(s).tiles {
         return None;
     }
     let mut h = DefaultHasher::new();
@@ -751,7 +751,7 @@ pub(super) fn subagent_row_stamp<S: TimelineHost>(s: &S, session: &str, step: &S
     let can_open = s.can_open_subagent();
     let event = crate::activity::label::step_event(step);
     let resolved = event.as_ref().and_then(|e| s.resolve_subagent(session, e.subagent_target()).map(str::to_owned));
-    if !s.timeline_tiles() {
+    if !crate::style::Rows::of(s).tiles {
         let err = step.tool_ref().and_then(|t| {
             let e = event.as_ref().filter(|e| e.error.is_none() && e.verb != crate::activity::events::Verb::Stopped)?;
             let run = s.subagent_run(session, t.id, resolved.as_deref(), t.status);

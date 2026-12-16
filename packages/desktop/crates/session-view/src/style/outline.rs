@@ -7,7 +7,7 @@ use rune::{El, col, el, row, text};
 use rune_kit::Markdown;
 
 use super::{
-    CODE_LINK, CodeLinks, HOVER_FADE, TRIGGER_INSET, ThoughtPart, UI, arrow, content_w, hover_none,
+    CODE_LINK, CodeLinks, HOVER_FADE, Rows, ThoughtPart, UI, arrow, content_w, hover_none,
     markdown_style, mix_table_fmt_epoch,
     reasoning::{THOUGHT, thought_font, thought_height_hint_streaming},
     thought_height_hint,
@@ -95,6 +95,7 @@ pub(super) fn reasoning_heading_drum(
     sec_label: String,
     has_details: bool,
     quiet: bool,
+    rows: Rows,
 ) -> El {
     let tnum = UI.features("'tnum' 1");
     let line = UI.line_px();
@@ -142,7 +143,7 @@ pub(super) fn reasoning_heading_drum(
     opencode_ui::drum::Drum::new(format!("heading/{key}"), secondary, UI, p.muted)
         .label(sec_label)
         .lead(6.0)
-        .pad_y(TRIGGER_INSET)
+        .pad_y(rows.inset())
         .edge_x(edge_x)
         .shrink(true)
         .reduced(quiet)
@@ -160,6 +161,7 @@ pub(super) fn reasoning_trigger_base(
     title: El,
     heading_el: Option<El>,
     tooltip: Option<String>,
+    (rows, p): (Rows, &Pal),
 ) -> El {
     let mut trigger = row()
         .key("trigger")
@@ -167,7 +169,7 @@ pub(super) fn reasoning_trigger_base(
         .busy(streaming)
         .w_full()
         .min_w(0.0)
-        .h(28.0)
+        .h(rows.height())
         .gap(0.0)
         .center_y()
         .radius(4.0);
@@ -177,7 +179,10 @@ pub(super) fn reasoning_trigger_base(
             .animated_changes()
             .motion(opencode_ui::roll::SLIDE);
     }
-    trigger = trigger.child(title.key("thought")).children(heading_el);
+    trigger = trigger
+        .children(rows.icon(p, "reasoning", false).map(|icon| icon.mr(6.0)))
+        .child(title.key("thought"))
+        .children(heading_el);
     if let Some(tip) = tooltip {
         trigger = trigger.help(tip).help_above().help_anchor("thought");
     }
@@ -185,11 +190,11 @@ pub(super) fn reasoning_trigger_base(
 }
 
 #[inline(never)]
-pub(super) fn reasoning_trigger_details_chrome(p: &Pal, trigger: El, open: bool) -> El {
+pub(super) fn reasoning_trigger_details_chrome(p: &Pal, trigger: El, open: bool, rows: Rows) -> El {
     let a = el()
         .key("arrow")
         .w(16.0)
-        .h(24.0)
+        .h(rows.height().min(24.0))
         .ml(6.0)
         .width_leads()
         .center()
@@ -251,7 +256,7 @@ pub(super) fn thought_markdown_style(p: &Pal) -> rune_kit::MarkdownStyle {
 }
 
 #[inline(never)]
-pub(super) fn finish_reasoning_body(section: El, top_offset: f32, closing: bool) -> El {
+pub(super) fn finish_reasoning_body(section: El, top_offset: f32, closing: bool, rows: Rows) -> El {
     let fade_in =
         rune::Transition::asymmetric(rune::Transition::opacity(), rune::Transition::none())
             .springs(rune::SpringPair::new(
@@ -262,8 +267,8 @@ pub(super) fn finish_reasoning_body(section: El, top_offset: f32, closing: bool)
         section.mt(top_offset)
     } else {
         // Keep the open thought's bottom overhang trim inside `body_slot` so the row's external
-        // bottom overhang stays constant `TRIGGER_INSET` across Open, Shutting, and Shut.
-        section.pb((TRIGGER_INSET - crate::timeline::rhythm::prose_insets().1).max(0.0))
+        // bottom overhang stays at the trigger inset across Open, Shutting, and Shut.
+        section.pb((rows.inset() - crate::timeline::rhythm::prose_insets().1).max(0.0))
     };
     let section = if closing {
         section

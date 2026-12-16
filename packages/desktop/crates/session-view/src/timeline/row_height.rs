@@ -86,7 +86,7 @@ pub(super) fn layout<S: TimelineHost>(s: &S, p: &Pal, scroll_key: &str) -> Layou
         s.transcript_source_id(),
         [s.content_width().to_bits(), max_w.to_bits(), sides.to_bits(), crate::scroller::device_scale().to_bits()],
         (held.is_some(), bucket), p.generation, p.readable, opencode_ui::readability::stamp(), opencode_i18n::locale().id(),
-        s.timeline_detail(), [s.wrap_code_blocks(), s.timeline_tiles()],
+        s.timeline_detail(), s.wrap_code_blocks(), crate::style::Rows::of(s),
     ).hash(&mut h);
     LayoutInfo { hash: h.finish(), col_w: col_width_from_bucket(bucket, max_w) }
 }
@@ -374,6 +374,10 @@ pub(super) fn estimate<S: TimelineHost>(
             let col_w_tenths = (col_w * 10.0).ceil() as usize;
             (col_w_tenths > 0).then(|| summary::cached_markdown_estimate(a.part_gen(*part), body, col_w_tenths, effective_wrap)).flatten()
         }
+        RowContent::Turn { pt, detail, .. } if s.compact_activity_rows() && matches!(detail.kind,
+            super::TurnRowKind::Group { .. } | super::TurnRowKind::Thought { .. } | super::TurnRowKind::Subagent { .. }
+            | super::TurnRowKind::Events { .. } | super::TurnRowKind::Calls { kind: crate::turns::Calls::One | crate::turns::Calls::Reads, .. }
+        ) => Some(pt + crate::style::Rows::of(s).height()),
         RowContent::Turn { start, detail, .. } if !r.streaming && !detail.live => {
             let super::TurnRowKind::Calls { kind: crate::turns::Calls::Files, group, .. } = &detail.kind else { return None };
             let last = group.last()?;

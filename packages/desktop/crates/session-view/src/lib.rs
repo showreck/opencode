@@ -196,9 +196,9 @@ pub trait TimelineHost: Sized + 'static {
     }
     /// Settings › Experimental › Timeline icon tiles: draw standalone subagents, background
     /// scripts, shells, and notices on unified 22 pt outline icon tiles.
-    fn timeline_tiles(&self) -> bool {
-        false
-    }
+    fn timeline_tiles(&self) -> bool { false }
+    /// Use short, muted, icon-prefixed activity rows and tighter timeline spacing.
+    fn compact_activity_rows(&self) -> bool { false }
 
     fn active_session_id(&self) -> Option<&str>;
     /// The outgoing timeline can stay on screen while the active session loads.

@@ -6,7 +6,8 @@
 //! sticky header mid-screen and jump upward when earlier rows prepend on `SettleTail`).
 
 use super::plan::GroupPlan;
-use super::view::{ROW_MIN_H, is_work, run_events, work_key};
+use super::view::{is_work, run_events, work_key};
+use crate::style::Rows;
 use super::{Step, call, file_like, grouped_read, named_skill, script_change};
 use crate::TimelineHost;
 
@@ -46,11 +47,11 @@ pub fn press_group<S: TimelineHost>(s: &mut S, tx: &mut rune::Tx, session: &str,
                     }
                     let locs = &group[i..i + n];
                     if let [loc] = locs {
-                        return loc.step(slice, script_diffs).map_or(ROW_MIN_H, |step| {
+                        return loc.step(slice, script_diffs).map_or(plan.layout.stride(), |step| {
                             row_height(s, session, group_key, &[step], live, &plan)
                         });
                     }
-                    crate::timeline::group_hash::steps_from_locs(locs, slice, script_diffs).map_or(ROW_MIN_H, |steps| {
+                    crate::timeline::group_hash::steps_from_locs(locs, slice, script_diffs).map_or(plan.layout.stride(), |steps| {
                         row_height(s, session, group_key, &steps, live, &plan)
                     })
                 })
@@ -89,38 +90,38 @@ fn row_height<S: TimelineHost>(
     live: bool,
     plan: &GroupPlan,
 ) -> f32 {
-    let Some(first) = steps.first() else { return ROW_MIN_H };
+    let stride = plan.layout.stride();
+    let Some(first) = steps.first() else { return stride };
     match first {
         st if is_work(st) => {
             let key = format!("{group}:events:{}", work_key(st));
             if s.expanded().contains(&key) {
                 let items = run_events(steps).iter().filter(|e| e.title.is_some()).count();
-                (1 + items) as f32 * ROW_MIN_H
+                (1 + items) as f32 * stride
             } else {
-                ROW_MIN_H
+                stride
             }
         }
         Step::Thought { msg, index, .. } => thought_run_height(s, msg, *index, steps),
-        // `grouped_notice` is a 16 pt line with 0 overhang + 16 pt `GROUP_GAP` = 32 pt (`ROW_MIN_H`).
-        Step::Notice(_) => ROW_MIN_H,
-        Step::Text { body } => prose_height(&body.prefix(PROSE_MAX_BYTES), PROSE_MAX_BYTES, 110.0, 16.0).max(ROW_MIN_H),
-        st if grouped_read(st) || named_skill(st) => ROW_MIN_H,
+        Step::Notice(_) => 16.0 + plan.layout.step_gap(0.0, 0.0),
+        Step::Text { body } => prose_height(&body.prefix(PROSE_MAX_BYTES), PROSE_MAX_BYTES, 110.0, 16.0).max(stride),
+        st if grouped_read(st) || named_skill(st) => stride,
         _ if file_like(first) || matches!(first, Step::Change { .. }) => {
             file_run_height(s, session, steps, &plan.output)
         }
         st if st.tool_ref().is_some() => {
-            let Some(t) = st.tool_ref() else { return ROW_MIN_H };
+            let Some(t) = st.tool_ref() else { return stride };
             let c = crate::tools::Call::from_payload(t.id, t.name, t.status, t.payload);
             let after_changes = plan.after.contains(t.id);
             let is_shell_msg = c.summary().shell_message;
             let cx = crate::tools::Ctx { session, live: live || is_shell_msg, sticky: 0.0 };
             if crate::tools::shows_body_with(s, cx, &c, after_changes) {
-                ROW_MIN_H + tool_body_height(s, cx, &c, after_changes)
+                stride + tool_body_height(s, cx, &c, after_changes)
             } else {
-                ROW_MIN_H
+                stride
             }
         }
-        _ => ROW_MIN_H,
+        _ => stride,
     }
 }
 
@@ -156,7 +157,7 @@ fn file_run_height<S: TimelineHost>(
         };
         i += n;
     }
-    total.max(ROW_MIN_H)
+    total.max(Rows::of(s).stride())
 }
 
 /// Conservative lower bound on what a tool row draws under its trigger when `shows_body_with` holds.
@@ -187,7 +188,7 @@ fn tool_body_height<S: TimelineHost>(
             }
             if !open {
                 // Collapsed composer `shell_message` with a 24 pt error card below it.
-                return 24.0;
+                return Rows::of(s).height().min(24.0);
             }
             let cmd_h = if c.summary().command().is_some_and(|cmd| !cmd.is_empty()) { 40.0 } else { 0.0 };
             let out_h = if out_len == 0 {
@@ -226,7 +227,7 @@ fn tool_body_height<S: TimelineHost>(
         }
         "execute" if c.script_failed() => CALL_H,
         "edit" | "multiedit" | "write" | "patch" | "apply_patch" => {
-            (crate::tools::script::estimate_file_calls_height(s, cx.session, &[*c]) - ROW_MIN_H).max(0.0)
+            (crate::tools::script::estimate_file_calls_height(s, cx.session, &[*c]) - Rows::of(s).stride()).max(0.0)
         }
         "websearch" => {
             if crate::tools::output_len(c) > 8192 {
@@ -260,8 +261,9 @@ const PROSE_MAX_H: f32 = 320.0;
 fn thought_run_height<S: TimelineHost>(s: &S, msg: &str, index: usize, steps: &[Step]) -> f32 {
     let key = format!("r-{msg}-{index}");
     let default = s.timeline_detail().expanded(crate::detail::Category::Thinking);
+    let stride = Rows::of(s).stride();
     if !crate::disclosure::is_open(s, &key, default) {
-        return ROW_MIN_H;
+        return stride;
     }
     let mut rem = PROSE_MAX_BYTES;
     let mut non_empty = 0usize;
@@ -284,7 +286,7 @@ fn thought_run_height<S: TimelineHost>(s: &S, msg: &str, index: usize, steps: &[
         rem -= take;
         body_h += prose_height(&trimmed[..take], take, 110.0, 16.0);
     }
-    if non_empty == 0 { ROW_MIN_H } else { ROW_MIN_H + body_h.min(PROSE_MAX_H) }
+    if non_empty == 0 { stride } else { stride + body_h.min(PROSE_MAX_H) }
 }
 
 fn visible_markdown_chars(line: &str) -> usize {

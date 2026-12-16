@@ -7,7 +7,8 @@ use std::fmt::Write as _;
 use opencode_kit::model::{Message, Part, Transcript};
 use rune::{El, col};
 
-use super::view::{ROW_MIN_H, TRIGGER_INSET, group};
+use super::view::group;
+use crate::style::Rows;
 use super::{Calls, Step, call, script_change};
 use crate::TimelineHost;
 use crate::activity::{event_row, events, label as activity};
@@ -181,7 +182,7 @@ pub(super) fn has_open_thought<S: TimelineHost>(s: &S, steps: &[Step]) -> bool {
     )
 }
 
-/// Visual bottom overhang of a standalone `Block::Calls` row (`rhythm` expects `TRIGGER_INSET`).
+/// Visual bottom overhang of a standalone `Block::Calls` row before padding to its trigger inset.
 fn calls_foot<S: TimelineHost, Id>(
     s: &S,
     session: &str,
@@ -191,18 +192,19 @@ fn calls_foot<S: TimelineHost, Id>(
     after_changes: bool,
     output_after: &std::collections::HashMap<String, ScriptOutputMeta<Id>>,
 ) -> f32 {
+    let inset = Rows::of(s).inset();
     match kind {
-        Calls::Reads => TRIGGER_INSET,
+        Calls::Reads => inset,
         Calls::Files => {
             if file_run_foot_is_flush(steps, output_after) {
                 0.0
             } else {
-                TRIGGER_INSET
+                inset
             }
         }
         Calls::One => {
             let Some(first) = steps.first() else {
-                return TRIGGER_INSET;
+                return inset;
             };
             let has_images = first.tool_ref().is_some_and(|t| !t.files.is_empty());
             if has_images {
@@ -217,7 +219,7 @@ fn calls_foot<S: TimelineHost, Id>(
             {
                 0.0
             } else {
-                TRIGGER_INSET
+                inset
             }
         }
     }
@@ -347,7 +349,7 @@ pub(super) fn thoughts_in_row<S: TimelineHost>(
 pub fn events<S: TimelineHost>(s: &S, p: &Pal, session: &str, key: &str, steps: &[Step]) -> El {
     let open = s.expanded().contains(key);
     let list: Vec<events::Event> = steps.iter().filter_map(activity::step_event).collect();
-    let hint = list.iter().filter(|e| e.title.is_some()).count() as f32 * ROW_MIN_H;
+    let hint = list.iter().filter(|e| e.title.is_some()).count() as f32 * Rows::of(s).stride();
     event_row::view(
         s,
         p,
@@ -496,7 +498,7 @@ pub fn calls_row<S: TimelineHost>(
         output_after,
     )
     .pt(pt)
-    .pb((TRIGGER_INSET - foot).max(0.0))
+    .pb((Rows::of(s).inset() - foot).max(0.0))
 }
 
 #[inline(never)]

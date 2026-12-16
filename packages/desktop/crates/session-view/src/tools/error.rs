@@ -24,6 +24,8 @@ pub fn card_with<S: TimelineHost>(s: &S, p: &Pal, session: &str, c: &Call, defau
 }
 
 pub(super) fn card_in<S: TimelineHost>(s: &S, p: &Pal, session: &str, c: &Call, default_open: bool, line_h: f32, inset: f32) -> El {
+    let rows = crate::style::Rows::of(s);
+    let line_h = if rows.compact { rows.height() } else { line_h };
     let k = super::key(c.id);
     let open = crate::disclosure::is_open(s, &k, default_open);
     // A fold springing shut keeps its body mounted under the row's clip until it lands.
@@ -40,16 +42,18 @@ pub(super) fn card_in<S: TimelineHost>(s: &S, p: &Pal, session: &str, c: &Call, 
     let clipped = sub.as_deref().is_some_and(|t| {
         t.contains('\n') || {
             let action = if code.is_some() { 26.0 } else { 0.0 };
-            let needed = inset + trigger_width(&title, Some(t), sub_font) + super::codemode::repeat_width(c.summary().repeat_count()) + action;
+            let needed = inset + rows.icon_width() + trigger_width(&title, Some(t), sub_font) + super::codemode::repeat_width(c.summary().repeat_count()) + action;
             super::lists::column_below(s, session, needed)
         }
     });
     // A failed call reads like the other rows (`timeline-next/tools/error-card.tsx`,
     // `basic-tool.css:229`): the tool muted, its subject bright, then a Failed tag, 6 apart.
-    let mut words = row().key("words").gap(6.0).center_y().shrink().min_w(0.0).child(text(title.clone()).key("title").font(UI).color(p.muted));
+    let mut words = row().key("words").gap(6.0).center_y().shrink().min_w(0.0)
+        .children(rows.icon(p, c.name, true))
+        .child(text(title.clone()).key("title").font(UI).color(if rows.compact { p.danger } else { p.muted }));
     if let Some(t) = sub.as_deref().filter(|_| !(open && clipped)) {
         let first = t.lines().next().unwrap_or("").to_owned();
-        let sub_el = readable(p, text(first).key("subtitle").font(sub_font).color(p.text).truncate_fade()).shrink().min_w(0.0);
+        let sub_el = readable(p, text(first).key("subtitle").font(sub_font).color(rows.ink(p, true)).truncate_fade()).shrink().min_w(0.0);
         words = words.child(if shell { crate::style::align_baseline(sub_el, UI, sub_font) } else { sub_el });
     }
     if let Some(badge) = super::codemode::repeat_badge(p, c.summary().repeat_count()) {
@@ -64,7 +68,7 @@ pub(super) fn card_in<S: TimelineHost>(s: &S, p: &Pal, session: &str, c: &Call, 
     words = words.child(mark.key("failed"));
     let button = row()
         .key(id.clone())
-        .h(24.0)
+        .h(rows.height().min(24.0))
         .center_y()
         .shrink()
         .min_w(0.0)
@@ -132,7 +136,7 @@ fn trigger_width(title: &str, sub: Option<&str>, font: rune::TextStyle) -> f32 {
 pub fn shut_width<S: TimelineHost>(s: &S, session: &str, c: &Call) -> f32 {
     let sub = subtitle(s, session, c);
     let font = if matches!(c.name, "shell" | "bash") { TOOL_CODE } else { UI.features("\"tnum\"") };
-    trigger_width(&name(c), sub.as_deref().map(|t| t.lines().next().unwrap_or("")), font)
+    crate::style::Rows::of(s).icon_width() + trigger_width(&name(c), sub.as_deref().map(|t| t.lines().next().unwrap_or("")), font)
 }
 
 /// The tool's name, as its trigger says it.

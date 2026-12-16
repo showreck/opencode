@@ -170,6 +170,7 @@ fn estimate_entries_height_in<'f>(
 
 #[inline(never)]
 fn estimate_files_row_lower_bound_in(
+    trigger_h: f32,
     expanded: &Disclosures,
     default_open: bool,
     session_dir: Option<&str>,
@@ -313,7 +314,7 @@ fn estimate_files_row_lower_bound_in(
             let first_h = if items.is_empty() { 32.0 } else { 31.0 };
             run_h += first_h + (plain_headers - 1) as f32 * 31.0;
         }
-        total += run_h.max(28.0);
+        total += run_h.max(trigger_h);
         if total >= 4096.0 {
             return Some(4096.0);
         }
@@ -331,6 +332,7 @@ pub(crate) fn estimate_files_row_lower_bound<S: TimelineHost>(
     steps: &[crate::turns::Step<'_>],
 ) -> Option<f32> {
     estimate_files_row_lower_bound_in(
+        crate::style::Rows::of(s).height(),
         s.expanded(),
         s.timeline_detail().expanded(crate::detail::Category::Edit),
         s.session_directory(session),
@@ -340,6 +342,7 @@ pub(crate) fn estimate_files_row_lower_bound<S: TimelineHost>(
 
 #[inline(never)]
 fn estimate_file_calls_height_in(
+    trigger_h: f32,
     expanded: &Disclosures,
     default_open: bool,
     session_dir: Option<&str>,
@@ -362,17 +365,18 @@ fn estimate_file_calls_height_in(
         .collect();
     let no_fb = |_: &str, _: &str| crate::ScriptFileFallback::Unloaded;
     estimate_entries_height_in(expanded, default_open, session_dir, &no_fb, &entries)
-        .unwrap_or(28.0)
+        .unwrap_or(trigger_h)
 }
 
 /// Conservative lower-bound height (points) of [`super::files::group`] for `calls`, deduplicating
-/// repeated paths and returning `28.0` when pending/empty calls draw only a single trigger.
+/// repeated paths and returning the trigger height when pending/empty calls draw only a single trigger.
 pub(crate) fn estimate_file_calls_height<S: TimelineHost>(
     s: &S,
     session: &str,
     calls: &[Call],
 ) -> f32 {
     estimate_file_calls_height_in(
+        crate::style::Rows::of(s).height(),
         s.expanded(),
         s.timeline_detail().expanded(crate::detail::Category::Edit),
         s.session_directory(session),

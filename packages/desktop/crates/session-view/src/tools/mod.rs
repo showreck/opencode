@@ -446,6 +446,7 @@ fn cached_with<S: TimelineHost>(
     let full_codemode = s.full_codemode(cx.session);
     let flatten = s.flatten_code_mode();
     let flat = full_codemode && !flatten;
+    s.compact_activity_rows().hash(&mut h);
     chrome::begin_cached_hash(
         &mut h,
         &chrome::CachedHashHeader {
@@ -563,6 +564,7 @@ fn trigger_line<S: TimelineHost>(
     press: Press,
     action: Option<El>,
 ) -> (El, bool) {
+    let rows = crate::style::Rows::of(s);
     let title_el = title(s, p, &t.title, UI, d);
     let toggles = matches!(press, Press::Toggle(_));
     let built = chrome::trigger_button_face(
@@ -572,7 +574,7 @@ fn trigger_line<S: TimelineHost>(
         d,
         t,
         title_el,
-        [toggles, crate::disclosure::springing(s)],
+        (toggles, crate::disclosure::springing(s), rows),
     );
     let button = match press {
         Press::None => built.button,
@@ -585,7 +587,7 @@ fn trigger_line<S: TimelineHost>(
     let code_act = source_execute_code_action(s, p, cx.session, c);
     let host = s.tool_row_action(p, cx.session, c);
     let actions: Vec<El> = action.into_iter().chain(code_act).chain(host).collect();
-    chrome::finish_trigger_line(button, actions, built.decorated)
+    chrome::finish_trigger_line(button, actions, built.decorated, rows.height())
 }
 
 pub(crate) fn as_flat_execute<'a>(c: &'a Call<'a>) -> Call<'a> {
@@ -613,7 +615,8 @@ fn title<S: TimelineHost>(s: &S, p: &Pal, t: &str, font: rune::TextStyle, d: Dis
     if d.busy() {
         return crate::working::shimmer(s, p, t, font).key("title");
     }
-    text(t.to_owned()).key("title").font(font).color(p.muted)
+    let ink = if s.compact_activity_rows() && d.phase == Phase::Errored { p.danger } else { p.muted };
+    text(t.to_owned()).key("title").font(font).color(ink)
 }
 
 /// Hover-only `</>` button that opens `ExecuteDetails` for the parent `execute` script of a

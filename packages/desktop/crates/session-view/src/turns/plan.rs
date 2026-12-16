@@ -68,6 +68,7 @@ impl Heading {
 
 pub(crate) struct GroupPlan {
     pub(super) heading: Heading,
+    pub(super) layout: crate::style::Rows,
     pub(crate) at: Rc<GroupLocs>,
     pub(crate) runs: Box<[(usize, usize)]>,
     pub(super) keys: Box<[String]>,
@@ -90,14 +91,15 @@ impl GroupPlan {
         placement.after_changes.extend(extra.iter().copied());
         let runs = plan(steps, prefix).into_boxed_slice();
         let keys = runs.iter().map(|&(i, _)| item_key(steps, &at, i)).collect();
+        let layout = crate::style::Rows::of(s);
         let edges = runs.iter().map(|&(i, n)| {
             let slice = &steps[i..i + n];
-            (step_head(slice), step_foot(s, session, live, slice, &placement.after_changes, &placement.output_after))
+            (step_head(slice, layout), step_foot(s, session, live, slice, &placement.after_changes, &placement.output_after))
         }).collect();
         let files = steps.iter().any(|st| file_tool(st) || matches!(st, Step::Change { msg, file, .. }
             if crate::tools::script::is_expandable(s, session, msg, file)));
         Self {
-            heading, at, runs, keys, edges, files, open_thought: has_open_thought(s, steps),
+            heading, layout, at, runs, keys, edges, files, open_thought: has_open_thought(s, steps),
             after: placement.after_changes.into_iter().map(str::to_owned).collect(),
             output: placement.output_after.into_iter().map(|(k, m)| (k, m.into_owned())).collect(),
             deps: Rc::new(Dependencies::new(s, session, steps)),

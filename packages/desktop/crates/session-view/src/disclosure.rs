@@ -436,9 +436,9 @@ pub fn springing<S: TimelineHost>(s: &S) -> bool {
 }
 
 #[inline(never)]
-fn travel_in(ends: &crate::jump::Ends, active_id: Option<&str>, row: &str, hint: f32) -> f32 {
+fn travel_in(ends: &crate::jump::Ends, active_id: Option<&str>, row: &str, hint: f32, trigger_h: f32) -> f32 {
     let Some(marks) = active_id.and_then(|id| ends.recall.get(id)) else { return hint };
-    let head = if row.starts_with("cmp-") { marks.header_height(&format!("{row}/bar")).unwrap_or(crate::compaction::WORDS) } else { 28.0 };
+    let head = if row.starts_with("cmp-") { marks.header_height(&format!("{row}/bar")).unwrap_or(crate::compaction::WORDS) } else { trigger_h };
     // Less the header the row keeps while shut (`bar`'s drawn `over + WORDS + under`, else 28 pt).
     marks.height(row).map_or(hint, |h| (h - head).max(0.0))
 }
@@ -454,8 +454,8 @@ fn sticky_header_stuck_in(ends: &crate::jump::Ends, active_id: Option<&str>, row
 }
 
 #[inline(never)]
-fn sweeps_end_metrics(ends: &crate::jump::Ends, id: &str, row: &str, hint: f32) -> (f32, Option<f32>) {
-    (travel_in(ends, Some(id), row, hint), ends.recall.get(id).and_then(|m| m.scrolled_above()))
+fn sweeps_end_metrics(ends: &crate::jump::Ends, id: &str, row: &str, hint: f32, trigger_h: f32) -> (f32, Option<f32>) {
+    (travel_in(ends, Some(id), row, hint, trigger_h), ends.recall.get(id).and_then(|m| m.scrolled_above()))
 }
 
 /// Whether closing an open fold `row` at the timeline's pinned end would sweep rows above it by
@@ -464,15 +464,14 @@ fn sweeps_end_metrics(ends: &crate::jump::Ends, id: &str, row: &str, hint: f32) 
 pub fn sweeps_end<S: TimelineHost>(s: &S, row: &str, hint: f32) -> bool {
     let Some(id) = s.active_session_id().filter(|id| s.ends().at_end(id)) else { return false };
     let cap = s.knobs().get(&FOLD_TRAVEL_CAP);
-    let (dist, above) = sweeps_end_metrics(s.ends(), id, row, hint);
+    let (dist, above) = sweeps_end_metrics(s.ends(), id, row, hint, crate::style::Rows::of(s).height());
     if dist <= cap { return false; }
     if s.more_above(id) { return true; }
     // Closing at the pinned end only pulls rows above down as far as the timeline is scrolled past its top.
     above.map_or(dist, |a| dist.min(a)) > cap
 }
 
-/// The height a planned row is taken at when a caller knows only the row count: a 28 pt trigger
-/// plus its 4 pt gap (`turns::ROW_MIN_H`).
+/// Fallback for an invalid height from the backward walk.
 const TAIL_ROW_H: f32 = 32.0;
 
 /// Drawn viewport height of the active session when it is pinned to the timeline's end.
@@ -744,7 +743,10 @@ pub(crate) fn press_group_lazy<S: TimelineHost>(
 /// [`toggle_group_with`] for a virtualized tool group of `rows` planned items.
 pub fn toggle_group_rows<S: TimelineHost>(key: String, hint: f32, rows: usize) -> impl Fn(&mut S, &mut Tx) + 'static {
     move |s: &mut S, tx: &mut Tx| {
-        press_group_lazy(s, tx, None, &key, hint, |_, vh| tail_skip_by(vh, rows, |_| TAIL_ROW_H).map(|skip| (skip, rows)));
+        press_group_lazy(s, tx, None, &key, hint, |s, vh| {
+            let stride = crate::style::Rows::of(s).stride();
+            tail_skip_by(vh, rows, |_| stride).map(|skip| (skip, rows))
+        });
     }
 }
 

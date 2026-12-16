@@ -372,7 +372,7 @@ fn group_entries<'a, S: TimelineHost>(
         }
     }
     if items.is_empty() {
-        // Nothing changed yet: the first tool's title alone, its file count to come.
+        // Before a diff arrives, compact rows can already name the input file.
         let title = match first.name {
             "edit" | "multiedit" => opencode_i18n::t!("ui.messagePart.title.edit"),
             "write" => opencode_i18n::t!("ui.messagePart.title.write"),
@@ -380,7 +380,9 @@ fn group_entries<'a, S: TimelineHost>(
         };
         let pending = calls.iter().find(|c| super::busy(c.status, cx.live)).unwrap_or(first);
         let d = Display::of(s, cx, pending, false);
-        return still(trigger(s, p, cx, first, d, Trigger { title: title.into(), ..Default::default() }, Press::None, None));
+        let subtitle = if s.compact_activity_rows() { first.summary().input.path().map(str::to_owned) } else { None };
+        let t = Trigger { title: title.into(), subtitle, ..Default::default() };
+        return still(trigger(s, p, cx, first, d, t, Press::None, None));
     }
     // Consecutive file changes share one stacked accordion card with shared outer corners and
     // 1 pt overlapped dividers (`accordion.css:15`).

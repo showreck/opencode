@@ -304,7 +304,7 @@ pub fn mcp_expandable<S: TimelineHost>(
     match mcp_min_width(sum, tool_name, repeat) {
         None => false,
         Some(need) if !need.is_finite() => true,
-        Some(need) => super::lists::column_below(s, session, need),
+        Some(need) => super::lists::column_below(s, session, need + crate::style::Rows::of(s).icon_width()),
     }
 }
 
@@ -319,7 +319,7 @@ fn is_primitive_array(v: &Value) -> Option<&[Value]> {
 }
 
 #[inline(never)]
-fn mcp_trigger_button_face(p: &Pal, c: &Call, d: Display, expandable: bool, title: El) -> El {
+fn mcp_trigger_button_face(p: &Pal, c: &Call, d: Display, expandable: bool, title: El, rows: crate::style::Rows) -> El {
     let sum = c.summary();
     let ci = sum.input.custom();
     let arg_count = ci.map_or(0, |x| x.arg_count);
@@ -333,6 +333,7 @@ fn mcp_trigger_button_face(p: &Pal, c: &Call, d: Display, expandable: bool, titl
         .shrink()
         .min_w(0.0)
         .child_exit(rune::Transition::none())
+        .children(rows.icon(p, c.name, false))
         .child(title);
     if split_tool_namespace(c.name).is_some() {
         words = words.child(called_chip(p, c.name));
@@ -387,7 +388,7 @@ fn mcp_trigger_button_face(p: &Pal, c: &Call, d: Display, expandable: bool, titl
     }
     let mut button = row()
         .key(id)
-        .h(28.0)
+        .h(rows.height())
         .gap(6.0)
         .center_y()
         .shrink()
@@ -398,7 +399,7 @@ fn mcp_trigger_button_face(p: &Pal, c: &Call, d: Display, expandable: bool, titl
         let a = el()
             .key("arrow")
             .w(16.0)
-            .h(24.0)
+            .h(rows.height().min(24.0))
             .center()
             .frame_motion(INSTANT)
             .child(arrow(p, d.open()));
@@ -544,7 +545,9 @@ pub fn mcp_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     } else {
         text(called).key("title").font(UI).color(p.muted)
     };
-    let mut button = mcp_trigger_button_face(p, c, d, expandable, title);
+    let rows = crate::style::Rows::of(s);
+    let label = if rows.compact { &Pal { text: p.muted, ..*p } } else { p };
+    let mut button = mcp_trigger_button_face(label, c, d, expandable, title, rows);
     if expandable {
         button = button.on_press(crate::disclosure::set::<S>(
             super::key(c.id),
@@ -557,7 +560,7 @@ pub fn mcp_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
         .chain(s.tool_row_action(p, cx.session, c))
         .collect();
     let line = super::action_line(
-        row().key("line").w_full().h(28.0).gap(2.0).center_y(),
+        row().key("line").w_full().h(rows.height()).gap(2.0).center_y(),
         button,
         actions,
     );
@@ -588,6 +591,7 @@ pub fn mcp_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
 
 #[inline(never)]
 fn codemode_search_row_wrap(
+    height: f32,
     id: &str,
     mut left: El,
     repeat: Option<El>,
@@ -599,7 +603,7 @@ fn codemode_search_row_wrap(
     let mut r = row()
         .key(format!("tool-{id}"))
         .w_full()
-        .min_h(28.0)
+        .min_h(height)
         .gap(6.0)
         .center_y()
         .child(left);
@@ -618,6 +622,7 @@ pub fn codemode_search_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) 
     let repeat = repeat_badge(p, c.summary().repeat_count());
     let code_act = super::source_execute_code_action(s, p, cx.session, c);
     let sum = c.summary();
+    let rows = crate::style::Rows::of(s);
     let left = if let Some(ns) = sum.namespace() {
         let marker = "__OPENCODE_LOADED_TOOLS__";
         let template = opencode_i18n::t!("ui.timeline.codemode.loadedTools", name = marker);
@@ -654,12 +659,13 @@ pub fn codemode_search_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) 
             .center_y()
             .shrink()
             .min_w(0.0)
+            .children(rows.icon(p, "search", false))
             .child(title);
         if let Some(q) = query {
             w = w.child(
                 readable(
                     p,
-                    text(q).key("value").font(UI).color(p.text).truncate_fade(),
+                    text(q).key("value").font(UI).color(rows.ink(p, false)).truncate_fade(),
                 )
                 .shrink()
                 .min_w(0.0),
@@ -667,7 +673,7 @@ pub fn codemode_search_tool<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) 
         }
         w
     };
-    codemode_search_row_wrap(c.id, left, repeat, code_act)
+    codemode_search_row_wrap(rows.height(), c.id, left, repeat, code_act)
 }
 
 /// Code Mode `llm()` row (`CodeModeLlmTool`, `codemode-tools.tsx:288-323`): `Model <subtitle> [×N]`.

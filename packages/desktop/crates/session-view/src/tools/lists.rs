@@ -7,7 +7,7 @@ use super::{Call, Ctx, Display, Press, Trigger, body, busy, directory, disclosur
 use crate::TimelineHost;
 use crate::focus::FocusExt;
 use crate::palette::Pal;
-use crate::style::{HOVER_FADE, INSTANT, UI, arrow, readable};
+use crate::style::{HOVER_FADE, INSTANT, Rows, UI, arrow, readable};
 
 /// Web Search lists this many links, then "+N more".
 const LINKS: usize = 10;
@@ -90,14 +90,14 @@ fn format_read_group_list(p: &Pal, calls: &[Call]) -> (String, Vec<Span>, f32) {
 }
 
 #[inline(never)]
-fn read_group_row_face(p: &Pal, first_id: &str, title: El, list: String, args: Vec<Span>, flags: [bool; 2]) -> El {
+fn read_group_row_face(p: &Pal, first_id: &str, title: El, list: String, args: Vec<Span>, flags: [bool; 2], rows: Rows) -> El {
     let [open, long] = flags;
-    let words = text(list).key("subtitle").font(if open { UI.lh(20.0) } else { UI }).color(p.text).spans(args);
+    let words = text(list).key("subtitle").font(if open { UI.lh(20.0) } else { UI }).color(rows.ink(p, false)).spans(args);
     let words = if open { words.wrap() } else { words.truncate_fade() };
-    let r = row().key(format!("tool-{first_id}")).min_h(28.0).gap(8.0).hover_group_focus().hover_motion(HOVER_FADE, HOVER_FADE)
-        .child(row().h(if open { 20.0 } else { 28.0 }).center_y().child(title))
+    let r = row().key(format!("tool-{first_id}")).min_h(rows.height()).gap(8.0).hover_group_focus().hover_motion(HOVER_FADE, HOVER_FADE)
+        .child(row().h(if open { 20.0 } else { rows.height() }).center_y().gap(6.0).children(rows.icon(p, "read", false)).child(title))
         .child(row().shrink().min_w(0.0).center_y().child(readable(p, words).shrink().min_w(0.0)));
-    let r = if open { r.items_start().py(4.0) } else { r.center_y() };
+    let r = if open { r.items_start().py((rows.height() - 20.0) * 0.5) } else { r.center_y() };
     if long {
         // The group's arrow turns to the line's start right to left (`message-part.css:1864`).
         let a = el().key("arrow").w(16.0).h(20.0).center().child(arrow(p, open).mirror_in_rtl());
@@ -110,12 +110,12 @@ fn read_group_row_face(p: &Pal, first_id: &str, title: El, list: String, args: V
 }
 
 #[inline(never)]
-fn read_group_finish(row_el: El, code_act: Option<El>, open: bool) -> El {
+fn read_group_finish(row_el: El, code_act: Option<El>, open: bool, rows: Rows) -> El {
     match code_act {
         Some(act) => {
-            let line = row().key("line").w_full().min_h(28.0).gap(2.0).justify_between()
+            let line = row().key("line").w_full().min_h(rows.height()).gap(2.0).justify_between()
                 .child(row_el.shrink().min_w(0.0))
-                .child(row().key("actions").h(28.0).gap(2.0).center_y().child(act));
+                .child(row().key("actions").h(rows.height()).gap(2.0).center_y().child(act));
             still(if open { line.items_start() } else { line.center_y() })
         }
         None => row_el.w_full(),
@@ -129,15 +129,16 @@ pub(crate) fn read_group_in<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, calls: &[C
     let action_w = if code_act.is_some() { 26.0 } else { 0.0 };
     let pending = calls.iter().any(|c| busy(c.status, cx.live));
     // Only show the disclosure if the words would clip without its arrow.
-    let long = column_below(s, cx.session, inset + needed_base + action_w);
+    let rows = Rows::of(s);
+    let long = column_below(s, cx.session, inset + rows.icon_width() + needed_base + action_w);
     let k = super::key(first.id);
     let open = long && s.expanded().contains(&k);
     let title = if pending { crate::working::shimmer(s, p, opencode_i18n::t!("ui.tool.read"), UI).key("title") } else { text(opencode_i18n::t!("ui.tool.read")).key("title").font(UI).color(p.muted) };
-    let mut r = read_group_row_face(p, first.id, title, list, args, [open, long]);
+    let mut r = read_group_row_face(p, first.id, title, list, args, [open, long], rows);
     if long {
         r = r.on_press(crate::disclosure::toggle::<S>(k, format!("tool-{}", first.id)));
     }
-    read_group_finish(r, code_act, open)
+    read_group_finish(r, code_act, open, rows)
 }
 
 pub(super) fn read_args_summary(sum: &opencode_kit::model::ToolSummary) -> Vec<String> {
@@ -177,23 +178,23 @@ pub fn search<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
 pub fn webfetch<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     let d = Display::of(s, cx, c, false);
     let url = c.summary().input.url().filter(|u| !u.is_empty()).filter(|_| d.phase != super::Phase::Pending);
-    let t = Trigger { title: opencode_i18n::t!("ui.tool.fetch").into(), link: url.map(|u| webfetch_link::<S>(p, u).key("subtitle")), ..Default::default() };
+    let t = Trigger { title: opencode_i18n::t!("ui.tool.fetch").into(), link: url.map(|u| webfetch_link::<S>(p, u, Rows::of(s)).key("subtitle")), ..Default::default() };
     still(trigger(s, p, cx, c, d, t, Press::None, None))
 }
 
 #[inline(never)]
-fn webfetch_link_face(p: &Pal, url: &str) -> El {
+fn webfetch_link_face(p: &Pal, url: &str, rows: Rows) -> El {
     el().key("words").shrink().min_w(0.0).radius(4.0).role("link").label(url.to_owned()).help(url.to_owned())
         .focus_default(p).hover_group_focus().hover_motion(INSTANT, INSTANT)
-        .child(text(super::plain::one_line(url)).font(UI).color(p.text).truncate_fade())
-        .child(el().key("underline").pin(Some(0.0), None, Some(0.0), Some(1.0)).h(1.0).fill(p.text).group_opacity(0.4, 1.0))
+        .child(text(super::plain::one_line(url)).font(UI).color(rows.ink(p, false)).truncate_fade())
+        .child(el().key("underline").pin(Some(0.0), None, Some(0.0), Some(1.0)).h(1.0).fill(rows.ink(p, false)).group_opacity(0.4, 1.0))
 }
 
 /// `.webfetch-link` in New timeline (`timeline-next.css:195-210`): `text-base` ink with a faint
 /// 40% underline that brightens to full ink on hover, and no external arrow icon.
-fn webfetch_link<S: TimelineHost>(p: &Pal, url: &str) -> El {
+fn webfetch_link<S: TimelineHost>(p: &Pal, url: &str, rows: Rows) -> El {
     let to = url.to_owned();
-    webfetch_link_face(p, url).on_press(move |s: &mut S, tx: &mut Tx| { tx.instant(); s.open_link(&to, tx); })
+    webfetch_link_face(p, url, rows).on_press(move |s: &mut S, tx: &mut Tx| { tx.instant(); s.open_link(&to, tx); })
 }
 
 #[inline(never)]
@@ -289,8 +290,8 @@ fn shared_execute_code_action<S: TimelineHost>(s: &S, p: &Pal, session: &str, ca
 }
 
 #[inline(never)]
-fn skill_empty_row(first_id: &str, title: El, code_act: Option<El>) -> El {
-    let r = row().key(format!("tool-{first_id}")).w_full().h(28.0).center_y().child(title.key("title"));
+fn skill_empty_row(first_id: &str, title: El, code_act: Option<El>, height: f32) -> El {
+    let r = row().key(format!("tool-{first_id}")).w_full().h(height).center_y().child(title.key("title"));
     match code_act {
         Some(act) => still(r.justify_between().child(row().key("actions").gap(2.0).center_y().child(act))),
         None => r,
@@ -306,12 +307,12 @@ fn skill_template_parts(count: usize) -> (&'static str, String) {
 }
 
 #[inline(never)]
-fn skill_group_frame(first_id: &str, item: El, badge: Option<El>, code_act: Option<El>) -> El {
+fn skill_group_frame(first_id: &str, item: El, badge: Option<El>, code_act: Option<El>, height: f32) -> El {
     if badge.is_none() && code_act.is_none() {
         return item.w_full().key(format!("tool-{first_id}"));
     }
     let left = row().key("words").gap(6.0).center_y().shrink().min_w(0.0).child(item).children(badge);
-    let r = row().key(format!("tool-{first_id}")).w_full().min_h(28.0).gap(6.0).center_y().child(left);
+    let r = row().key(format!("tool-{first_id}")).w_full().min_h(height).gap(6.0).center_y().child(left);
     match code_act {
         Some(act) => still(r.justify_between().child(row().key("actions").gap(2.0).center_y().child(act))),
         None => r,
@@ -322,15 +323,17 @@ pub fn skill_group<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, calls: &[Call]) -> 
     let Some(first) = calls.first() else { return col() };
     let code_act = shared_execute_code_action(s, p, cx.session, calls);
     let names: Vec<(String, bool)> = calls.iter().filter_map(|c| skill_name(c).map(|n| (n.to_owned(), busy(c.status, cx.live)))).collect();
+    let rows = Rows::of(s);
     if names.is_empty() {
         let d = Display::of(s, cx, first, false);
         let title = if d.busy() { crate::working::shimmer(s, p, opencode_i18n::t!("ui.tool.skill"), UI) } else { text(opencode_i18n::t!("ui.tool.skill")).font(UI).color(p.muted) };
-        return skill_empty_row(first.id, title, code_act);
+        let title = if rows.compact { row().gap(6.0).center_y().children(rows.icon(p, first.name, false)).child(title) } else { title };
+        return skill_empty_row(first.id, title, code_act, rows.height());
     }
     let (before, after) = skill_template_parts(names.len());
     let item = loaded_item(s, p, before, &names, Some(after.trim()).filter(|a| !a.is_empty()));
     let repeat = (calls.len() == 1).then(|| first.summary().repeat_count()).flatten();
-    skill_group_frame(first.id, item, super::codemode::repeat_badge(p, repeat), code_act)
+    skill_group_frame(first.id, item, super::codemode::repeat_badge(p, repeat), code_act, rows.height())
 }
 
 /// A skill call's name: its metadata's, else what the model asked for.
@@ -339,33 +342,36 @@ pub fn skill_name<'a>(c: &Call<'a>) -> Option<&'a str> {
 }
 
 #[inline(never)]
-fn loaded_item_frame(p: &Pal, label: &str, value: El, kind: Option<&str>) -> El {
-    row().key("loaded").shrink().min_w(0.0).min_h(28.0).gap(6.0).center_y()
+fn loaded_item_frame(p: &Pal, label: &str, value: El, kind: Option<&str>, rows: Rows) -> El {
+    row().key("loaded").shrink().min_w(0.0).min_h(rows.height()).gap(6.0).center_y()
+        .children(rows.icon(p, "skill", false))
         .child(text(label.to_owned()).font(UI).color(p.muted))
         .child(value)
         .children(kind.map(|k| text(k.to_owned()).font(UI).color(p.muted).ml(-2.0)))
 }
 
 #[inline(never)]
-fn loaded_item_static(p: &Pal, values: &[(String, bool)]) -> El {
+fn loaded_item_static(p: &Pal, values: &[(String, bool)], ink: rune::Color) -> El {
     let joined = values.iter().map(|(v, _)| v.as_str()).collect::<Vec<_>>().join(", ");
-    readable(p, text(joined).key("value").font(UI).color(p.text).truncate_fade()).shrink().min_w(0.0)
+    readable(p, text(joined).key("value").font(UI).color(ink).truncate_fade()).shrink().min_w(0.0)
 }
 
 /// "Loaded {values} {kind}": Desktop's `tool-loaded-item`, a value that is still loading
 /// shimmering.
 pub(super) fn loaded_item<S: TimelineHost>(s: &S, p: &Pal, label: &str, values: &[(String, bool)], kind: Option<&str>) -> El {
+    let rows = Rows::of(s);
+    let ink = rows.ink(p, false);
     let value = if values.iter().any(|v| v.1) {
         let mut r = row().key("value").shrink().min_w(0.0).center_y();
         for (i, (v, loading)) in values.iter().enumerate() {
-            r = r.child(if *loading { crate::working::shimmer(s, p, v, UI) } else { text(v.clone()).font(UI).color(p.text) });
-            if i + 1 < values.len() { r = r.child(text(", ").font(UI).color(p.text)); }
+            r = r.child(if *loading { crate::working::shimmer(s, p, v, UI) } else { text(v.clone()).font(UI).color(ink) });
+            if i + 1 < values.len() { r = r.child(text(", ").font(UI).color(ink)); }
         }
         r
     } else {
-        loaded_item_static(p, values)
+        loaded_item_static(p, values, ink)
     };
-    loaded_item_frame(p, label, value, kind)
+    loaded_item_frame(p, label, value, kind, rows)
 }
 
 /// Any other tool, an MCP server's: "Called `tool`", the first of its description, query, URL,
@@ -373,12 +379,20 @@ pub(super) fn loaded_item<S: TimelineHost>(s: &S, p: &Pal, label: &str, values: 
 pub fn generic<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
     let d = Display::of(s, cx, c, false);
     let sum = c.summary();
-    let subtitle = sum.generic_subtitle().map(str::to_owned);
-    let args = sum
-        .input
-        .custom()
-        .map(|ci| ci.generic_args.iter().map(ToString::to_string).collect())
-        .unwrap_or_default();
-    let t = Trigger { title: opencode_i18n::t!("ui.basicTool.called", tool = c.name).into(), subtitle, args, ..Default::default() };
+    let compact = s.compact_activity_rows();
+    let title = if compact {
+        let mut name = c.name.replace(['_', '-'], " ");
+        if let Some(first) = name.chars().next() {
+            name.replace_range(..first.len_utf8(), &first.to_uppercase().to_string());
+        }
+        name.into()
+    } else {
+        opencode_i18n::t!("ui.basicTool.called", tool = c.name).into()
+    };
+    let keep = |value: &str| !compact || (value != c.name && !value.split_once('=').is_some_and(|(_, v)| v == c.name));
+    let subtitle = sum.generic_subtitle().filter(|v| keep(v)).map(str::to_owned);
+    let args = sum.input.custom().into_iter().flat_map(|ci| &ci.generic_args)
+        .filter(|arg| keep(arg)).map(ToString::to_string).collect();
+    let t = Trigger { title, subtitle, args, ..Default::default() };
     still(trigger(s, p, cx, c, d, t, Press::None, None))
 }

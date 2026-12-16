@@ -31,8 +31,6 @@ pub(super) fn thought_font() -> TextStyle {
 
 /// Between the thoughts of one row (`timeline-next.css:40-45`: `gap: 12px`).
 const THOUGHT_RUN_GAP: f32 = 12.0;
-/// Empty vertical overhang on each side of a 16 pt line inside a 28 pt disclosure trigger.
-pub(crate) const TRIGGER_INSET: f32 = 6.0;
 
 /// One thought of a row of thoughts ([`reasoning`]): its words, and whether the model is still
 /// writing it.
@@ -204,6 +202,7 @@ pub(crate) fn reasoning_in_row<S: TimelineHost>(
     fade: f32,
     sticky: f32,
 ) -> El {
+    let rows = super::Rows::of(s);
     let streaming = thinking;
     let default_open = s
         .timeline_detail()
@@ -215,7 +214,7 @@ pub(crate) fn reasoning_in_row<S: TimelineHost>(
     let quiet = s.reduced_motion() || s.software_decorative_reduced();
     // Roll only the status word. The neighboring heading retains its face and baseline.
     let title = opencode_ui::drum::Drum::new(format!("thought/{key}"), meta.word, UI, p.muted)
-        .pad_y(TRIGGER_INSET)
+        .pad_y(rows.inset())
         .edge_x(6.0)
         .reduced(quiet)
         .face(&|words, active| {
@@ -227,7 +226,7 @@ pub(crate) fn reasoning_in_row<S: TimelineHost>(
         })
         .build();
     let heading_el = meta.heading_drum.map(|(secondary, sec_label)| {
-        outline::reasoning_heading_drum(p, key, secondary, sec_label, meta.has_details, quiet)
+        outline::reasoning_heading_drum(p, key, secondary, sec_label, meta.has_details, quiet, rows)
     });
     let trigger = outline::reasoning_trigger_base(
         meta.label,
@@ -236,6 +235,7 @@ pub(crate) fn reasoning_in_row<S: TimelineHost>(
         title,
         heading_el,
         meta.tooltip,
+        (rows, p),
     );
     let hold = format!("{key}/head");
     let fold_row = row_key
@@ -243,7 +243,7 @@ pub(crate) fn reasoning_in_row<S: TimelineHost>(
         .or_else(|| crate::disclosure::row_key(key))
         .unwrap_or_else(|| hold.clone());
     let trigger = if meta.has_details {
-        outline::reasoning_trigger_details_chrome(p, trigger, open).on_press(
+        outline::reasoning_trigger_details_chrome(p, trigger, open, rows).on_press(
             crate::disclosure::set_in_row::<S>(
                 key.to_owned(),
                 default_open,
@@ -364,7 +364,7 @@ pub(crate) fn reasoning_body<S: TimelineHost>(
         body,
         crate::disclosure::collapse_in_row::<S>(key.to_owned(), default_open, fold_row, hold, hint),
     );
-    outline::finish_reasoning_body(section, top_offset, closing)
+    outline::finish_reasoning_body(section, top_offset, closing, super::Rows::of(s))
 }
 
 /// Attempts to render a live streaming reasoning part as a memoized settled prefix plus an active

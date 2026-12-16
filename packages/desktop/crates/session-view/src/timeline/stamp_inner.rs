@@ -20,7 +20,7 @@ pub(super) struct RowCtxInputs<'a> {
     pub(super) settled_software: bool,
     pub(super) reduced_motion: bool,
     pub(super) smooth_timeline: bool,
-    pub(super) tiles: bool,
+    pub(super) rows: crate::style::Rows,
     pub(super) source_id: u64,
     pub(super) detail: crate::detail::Detail,
     pub(super) script_diffs: bool,
@@ -81,7 +81,7 @@ pub(super) fn build_row_ctx(
         k.get(&crate::knobs::ROW_GROWTH).to_bits(),
     ];
     let fold_bounce_bits = fold_sp.bounce.to_bits();
-    let tile_knobs = if inp.tiles {
+    let tile_knobs = if inp.rows.tiles {
         crate::activity::tiles::knobs_stamp(k)
     } else {
         0
@@ -93,8 +93,9 @@ pub(super) fn build_row_ctx(
         inp.wrap_code,
         inp.reduced_motion,
         inp.smooth_timeline,
-        inp.tiles,
+        inp.rows.tiles,
         inp.springing,
+        inp.rows.compact,
     ];
     let experiments_ver = crate::experiments::version_key(k);
     let table_knobs = TableKnobs::read(k, inp.reduced_motion, inp.render_tier);
@@ -121,7 +122,8 @@ pub(super) fn build_row_ctx(
             inp.wrap_code,
             inp.reduced_motion,
             inp.smooth_timeline,
-            inp.tiles,
+            inp.rows.tiles,
+            inp.rows.compact,
         ],
         (tile_knobs, working_shimmer_knobs),
         experiments_ver,
