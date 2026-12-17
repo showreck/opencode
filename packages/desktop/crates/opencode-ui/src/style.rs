@@ -17,17 +17,17 @@ pub const HOVER_FADE: Anim = Anim::INSTANT;
 pub const UI: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 pub const UI_MED: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
 pub const UI_SMALL: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
-pub const MD: TextStyle = TextStyle::new(14.0, 440.0).lh(22.4);
+pub const MD: TextStyle = TextStyle::new(14.0, 430.0).lh(21.5);
 pub const BUBBLE: TextStyle = TextStyle::new(14.0, 440.0).lh(21.0);
 pub const H1: TextStyle = TextStyle::new(17.0, 600.0).lh(24.0);
 pub const H2: TextStyle = TextStyle::new(15.0, 600.0).lh(24.0);
 pub const H3: TextStyle = TextStyle::new(13.0, 600.0).lh(20.0);
 // Reply headings (`markdown.css`): line-height 150%; h4 to h6 share one, in the muted colour.
 pub const MD_H: [TextStyle; 4] = [
-    TextStyle::new(17.0, 600.0).lh(25.5),
-    TextStyle::new(15.0, 600.0).lh(22.5),
-    TextStyle::new(14.0, 670.0).lh(21.0),
-    TextStyle::new(14.0, 530.0).lh(21.0),
+    TextStyle::new(20.0, 700.0).lh(27.0),
+    TextStyle::new(17.5, 680.0).lh(24.0),
+    TextStyle::new(15.5, 660.0).lh(21.5),
+    TextStyle::new(14.5, 620.0).lh(20.5),
 ];
 
 fn readable_weight(dark: bool) -> f32 {
@@ -58,7 +58,7 @@ pub fn md_headings() -> [TextStyle; 4] {
     if !crate::readability::active() {
         return MD_H;
     }
-    heading_scale([(18.0, 630.0, 25.2), (16.0, 610.0, 23.2), (14.5, 600.0, 21.8), (14.5, 550.0, 21.8)], true)
+    heading_scale([(20.5, 700.0, 27.5), (18.0, 680.0, 24.5), (16.0, 660.0, 22.0), (15.0, 620.0, 21.0)], true)
 }
 
 /// User prompt bubble font for the current readability mode.
@@ -478,8 +478,8 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         .link_underline(Color::TRANSPARENT)
         .link_hover(p.accent_hover)
         .inline_code_bg(p.inline_code_bg)
-        .inline_code_font(if readable { 0.92 } else { 1.0 }, if readable { 400.0 } else { 530.0 })
-        .inline_code_pad(if readable { 3.5 } else { 4.0 })
+        .inline_code_font(0.88, 500.0)
+        .inline_code_pad(3.0)
         .code_block(p.code_bg, p.border)
         // Kit's default code margins are Desktop's: 12 over a block, 24 under it, so two blocks in a
         // row stand 24 apart (`markdown.css:486-488`, `pre { margin: 12px 0 24px }`).
@@ -495,11 +495,17 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         .rule(p.border_muted)
         .rule_margin(20.0, 20.0)
         .body_font(md_font(p.dark))
+        .strong_weight(650.0)
         .heading_font(1, h1)
         .heading_font(2, h2)
         .heading_font(3, h3)
-        .heading_font(4, h4);
-    let md = apply_task_checkbox(md.list(32.0, 8.0).list_markers_outside(true).list_nested_indent(16.0, 28.0), p, 12.0)
+        .heading_font(4, h4)
+        .heading_margin(1, 16.0, 6.0)
+        .heading_margin(2, 14.0, 5.0)
+        .heading_margin(3, 12.0, 4.0)
+        .heading_margin(4, 10.0, 4.0)
+        .paragraph_margin(0.0, 8.0);
+    let md = apply_task_checkbox(md.list(20.0, 3.5).list_markers_outside(true).list_nested_indent(16.0, 18.0), p, 12.0)
         // Wide tables and code scroll sideways (`overflow: auto`): code at a hard edge with
         // its bar hidden, a table with `scrollbar.css`'s 4 pt transparent-track overlay thumb.
         .text_width(width)
@@ -516,8 +522,7 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         .diagram_min_scale(DIAGRAM_MIN_SCALE)
         .syntax_theme(p.syntax.syntax(rune_kit::syntax::SyntaxTheme::from_kit(k), p.diff_add, p.diff_del));
     if readable {
-        md.strong_weight(600.0)
-            .prose_width(width.min(560.0))
+        md.prose_width(width.min(560.0))
             .table_font(TextStyle::new(13.5, readable_weight(p.dark)).lh(20.5).tracking(0.03).features("'cv05' 1"))
     } else {
         md

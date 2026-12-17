@@ -37,6 +37,8 @@ pub struct MessageFooterInfo<'a> {
     pub cache_write_tokens: u64,
     pub cost: f64,
     pub steps: u32,
+    /// Total time the turn's assistant steps worked, in milliseconds.
+    pub worked_ms: u64,
     pub completed: bool,
 }
 
@@ -56,6 +58,7 @@ impl std::hash::Hash for MessageFooterInfo<'_> {
             ],
             self.cost.to_bits(),
             self.steps,
+            self.worked_ms,
             self.completed,
         )
             .hash(state);
@@ -86,6 +89,7 @@ pub(super) fn turn_footer_info<'a>(t: &'a Transcript, idx: usize, completed: boo
     let mut cache_write_tokens = 0u64;
     let mut cost = 0.0f64;
     let mut steps = 0u32;
+    let mut worked_ms = 0u64;
     for msg in t.messages.get(from..end).into_iter().flatten() {
         if let Message::Assistant(a) = msg {
             if message_id.is_none() {
@@ -93,6 +97,11 @@ pub(super) fn turn_footer_info<'a>(t: &'a Transcript, idx: usize, completed: boo
             }
             steps = steps.saturating_add(1);
             cost += a.cost;
+            // A step's completed time is its start plus the time it worked, so the difference
+            // recovers that step's worked duration.
+            if a.created > 0 && let Some(done) = a.completed.get() {
+                worked_ms = worked_ms.saturating_add(done.saturating_sub(a.created).max(0) as u64);
+            }
             if let Some(tok) = a.tokens() {
                 input_tokens = input_tokens.saturating_add(tok.input);
                 output_tokens = output_tokens.saturating_add(tok.output);
@@ -122,6 +131,7 @@ pub(super) fn turn_footer_info<'a>(t: &'a Transcript, idx: usize, completed: boo
         cache_write_tokens,
         cost,
         steps,
+        worked_ms,
         completed,
     })
 }
@@ -308,15 +318,16 @@ pub(super) fn turn_tail<S: TimelineHost>(
     let (y, height) = geometry(t, reply, sources.is_some(), interrupted, detail.tail);
     let lane_h = if reply.is_none() && !interrupted && !drawn && hint_absent { 0.0 } else { height };
     let copy_id = t.messages[reply.unwrap_or(anchor)].id();
-    let footer = settled::footer(s, p, t, reply, sources.as_ref(), interrupted, state.copy, true, tracks, state.mask, y);
-    let lane = el().w_full().h(lane_h).frame_motion(INSTANT).opacity_motion(INSTANT)
-        .hover_group_shared(settled_hover(copy_id)).hover_group_focus().hover_motion(INSTANT, INSTANT)
-        .child(status).child(footer);
     let plugin_footer = if s.message_footer_version() != 0 {
         turn_footer_info(t, reply.unwrap_or(anchor), !live).map_or_else(Vec::new, |info| s.message_footer(p, &info))
     } else { Vec::new() };
+    let (inline_footer, stacked_footer) = if reply.is_some() { (plugin_footer, Vec::new()) } else { (Vec::new(), plugin_footer) };
+    let footer = settled::footer(s, p, t, reply, sources.as_ref(), interrupted, state.copy, true, tracks, state.mask, inline_footer, y);
+    let lane = el().w_full().h(lane_h).frame_motion(INSTANT).opacity_motion(INSTANT)
+        .hover_group_shared(settled_hover(copy_id)).hover_group_focus().hover_motion(INSTANT, INSTANT)
+        .child(status).child(footer);
     let media = reply.filter(|_| state.copy && !interrupted).and_then(|i| render_turn_media(s, p, t, i));
-    (wrap_tail(lane, media, plugin_footer), tail_fold)
+    (wrap_tail(lane, media, stacked_footer), tail_fold)
 }
 
 /// A wordless interruption replaces the status on its centre line, including

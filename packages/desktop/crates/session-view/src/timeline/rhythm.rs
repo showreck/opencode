@@ -195,8 +195,7 @@ fn line_insets(md: rune::TextStyle) -> (f32, f32) {
     (over / s, (line - text - over) / s)
 }
 
-/// Markdown's half-leading over and under its prose text at 14/22.4 (`line_insets(MD)`).
-/// 2 and 3.4 at 1x; 2.67 and 3.2 at 1.875x.
+/// Markdown's half-leading over and under its prose text at 14/21.5 (`line_insets(MD)`).
 pub(crate) fn prose_insets() -> (f32, f32) {
     line_insets(crate::style::md_font(true))
 }

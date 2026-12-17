@@ -272,8 +272,7 @@ pub fn message_footer_slots(app: &App, p: &Pal, info: &session_view::timeline::M
         info.reasoning_tokens,
         info.cache_read_tokens,
         info.cache_write_tokens,
-        hash_f64_bits(info.cost),
-        info.steps,
+        (hash_f64_bits(info.cost), info.steps, info.worked_ms),
         info.completed,
     ));
     let (sid, mid) = (info.session_id, info.message_id);
@@ -290,6 +289,7 @@ pub fn message_footer_slots(app: &App, p: &Pal, info: &session_view::timeline::M
             ("cacheWriteTokens", Data::Number(info.cache_write_tokens as f64)),
             ("cost", Data::Number(info.cost)),
             ("steps", Data::Integer(i64::from(info.steps))),
+            ("workedMs", Data::Number(info.worked_ms as f64)),
             ("completed", Data::Bool(info.completed)),
         ])
     })

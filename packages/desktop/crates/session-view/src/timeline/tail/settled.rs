@@ -17,7 +17,7 @@ use crate::working::{COPY, COPY_AT, COPY_GLYPH};
 pub(super) fn footer<S: TimelineHost>(
     s: &S, p: &Pal, t: &Transcript, reply: Option<usize>, sources: Option<&crate::sources_chip::Chip>,
     interrupted: bool, shown: bool, keep_copy: bool, tracks: Option<&crate::working::Fades>,
-    mask: Option<[bool; 3]>, y: f32,
+    mask: Option<[bool; 3]>, plugin_footer: Vec<El>, y: f32,
 ) -> El {
     let leaving = mask.is_some_and(|m| m[2]);
     let label = interrupted || mask.is_some_and(|m| m[1]);
@@ -25,12 +25,14 @@ pub(super) fn footer<S: TimelineHost>(
     // waiting for the last text, or hidden on an older reply.
     let mut tail = row().key("tail").h(COPY).frame_motion(INSTANT);
     if label { tail = tail.child(interrupted_label(p)); }
-    let mut items = row().key("reply-footer-items").h(COPY).gap(4.0).center_y().frame_motion(INSTANT);
+    let mut items = row().key("reply-footer-items").min_h(COPY).gap(4.0).center_y().frame_motion(INSTANT);
     if let Some(i) = reply {
         let chip = sources.filter(|_| shown || leaving).map(|c| crate::sources_chip::chip(s, p, c));
         let button = copy_button(s, p, &t.session, t.messages[i].id(), shown);
         let margin = if chip.is_some() { 4.0 } else if label { 0.0 } else { COPY_AT.0 };
-        let mut content = row().key("actions").h(COPY).gap(4.0).center_y().child(button.ml(margin));
+        let mut content = row().key("actions").min_h(COPY).gap(4.0).center_y().frame_motion(INSTANT)
+            .child(button.ml(margin))
+            .children(plugin_footer);
         if shown || leaving {
             let meta = reply_meta(s, t, i);
             if !meta.is_empty() { content = content.child(meta_row(p, meta)); }
@@ -47,7 +49,7 @@ pub(super) fn footer<S: TimelineHost>(
     }
     if !shown { items = items.inert().a11y_hidden(); }
     if !interrupted { tail = tail.inert().a11y_hidden(); }
-    row().key("reply-footer").h(COPY).gap(if label && reply.is_some() { 4.0 } else { 0.0 }).center_y()
+    row().key("reply-footer").min_h(COPY).gap(if label && reply.is_some() { 4.0 } else { 0.0 }).center_y()
         .frame_motion(INSTANT).child(tail).child(items).pin(Some(0.0), Some(y), Some(0.0), None)
 }
 
@@ -83,14 +85,15 @@ pub(in crate::timeline) fn sealed_row<S: TimelineHost>(
         }
     }
     if reply.is_none() && !interrupted { return super::wrap_tail(lane, None, Vec::new()); }
-    let lane = lane.child(footer(s, p, t, reply, sources.as_ref(), interrupted, shown, keep_copy, tracks, mask, y));
     let plugin_footer = if s.message_footer_version() != 0 {
         turn_footer_info(t, reply.unwrap_or(anchor), true).map_or_else(Vec::new, |info| s.message_footer(p, &info))
     } else {
         Vec::new()
     };
+    let (inline_footer, stacked_footer) = if reply.is_some() { (plugin_footer, Vec::new()) } else { (Vec::new(), plugin_footer) };
+    let lane = lane.child(footer(s, p, t, reply, sources.as_ref(), interrupted, shown, keep_copy, tracks, mask, inline_footer, y));
     let turn_media = if !interrupted { reply.and_then(|i| render_turn_media(s, p, t, i)) } else { None };
-    super::wrap_tail(lane, turn_media, plugin_footer)
+    super::wrap_tail(lane, turn_media, stacked_footer)
 }
 
 /// The 20 pt Copy icon button: wired for press when `enabled`, inert placeholder while hidden so
