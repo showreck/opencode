@@ -475,12 +475,15 @@ fn fit(pills_key: &str, style: styles::JumpStyle, required: impl FnOnce(f32, f32
     }
 }
 
-/// `None` puts the button in the activity row; otherwise centre it at this lift.
+/// `None` puts the button in the activity row; otherwise float it at this lift.
+/// Touch always uses the trailing edge, including when crowded pills force a separate row.
 fn floating_fit<S: TimelineHost>(s: &S, pills_key: Option<&str>, style: styles::JumpStyle, lift: f32) -> (Option<f32>, Fit) {
     let align = s.lane_align();
-    let centre = s.knobs().get(&JUMP_PLACE) as usize == 1 || align == Align::End;
+    let touch = crate::style::touch_controls();
+    let centre = !touch && (s.knobs().get(&JUMP_PLACE) as usize == 1 || align == Align::End);
     let room = match pills_key {
         None => Fit::Beside,
+        Some(_) if touch && align == Align::End => Fit::Above,
         Some(_) if centre && align == Align::Center => Fit::Above,
         Some(key) => fit(key, style, |pills, button| {
             if centre {
@@ -669,9 +672,15 @@ pub fn over_scroll_counted<S: TimelineHost>(s: &S, p: &Pal, id: &str, scroll_fad
         styles::Placement::Floating { lift } => {
             let (offset, room) = floating_fit(s, has_pills.then_some(pills_key.as_str()), style, lift);
             if let Some(y) = offset {
-                let centred = row().key("jump-centre").pin(Some(0.0), None, Some(0.0), Some(styles::LIFT_DEFAULT))
-                    .center().live_offset(look.centre_lift.smooth_with(opencode_ui::roll::SLIDE)).child(button);
-                (activity, Some(centred), GAP, Some(styles::LIFT_DEFAULT - y), room)
+                let slot = if crate::style::touch_controls() {
+                    row().w_full().max_w(crate::style::dock_w()).justify_end().child(button)
+                } else {
+                    row().center().child(button)
+                };
+                let floating = row().key("jump-centre").pin(Some(0.0), None, Some(0.0), Some(styles::LIFT_DEFAULT))
+                    .px(if crate::style::touch_controls() { 16.0 } else { 0.0 })
+                    .center().live_offset(look.centre_lift.smooth_with(opencode_ui::roll::SLIDE)).child(slot);
+                (activity, Some(floating), GAP, Some(styles::LIFT_DEFAULT - y), room)
             } else {
                 (activity.child(button), None, GAP, None, room)
             }
@@ -740,7 +749,7 @@ pub fn over_scroll_counted<S: TimelineHost>(s: &S, p: &Pal, id: &str, scroll_fad
             row()
                 .key("jump-lane")
                 .pin(Some(0.0), None, Some(0.0), Some(GAP))
-                .px(DOCK_SIDE)
+                .px(if crate::style::touch_controls() { 16.0 } else { DOCK_SIDE })
                 .center()
                 .live_offset(look.lane_lift.smooth_with(opencode_ui::roll::SLIDE))
                 .child(activity),

@@ -91,7 +91,7 @@ use std::ops::Range;
 
 use opencode_kit::client::Request;
 use opencode_kit::model::{Inbox, InboxItem, ModelRef, ToolStatus, Transcript};
-use rune::{Cx, El, SelectionChange, TextHighlight, Tx, Waker, col};
+use rune::{Cx, El, SelectionChange, TextHighlight, Tx, Waker};
 use rune_knobs::Knobs;
 
 /// Bundled per-window state for a host that embeds a session timeline.
@@ -724,24 +724,23 @@ pub trait TimelineHost: Sized + 'static {
     fn record_cache_lookup(&self, _hit: bool) {}
 }
 
-/// Full timeline region: virtualized message stack, stationary top/bottom edge overlays, live
-/// overlay scroll bar, and floating `pills` + "Jump to latest" button. A session `header` is
-/// hoisted as a stationary top-pinned overlay above `jump::over` so `scroll-{id}` stays sticky-free.
+/// Full timeline region with an optional in-scroll header, edge fades, overlay scroll bar,
+/// and floating `pills` + "Jump to latest". Stationary identity headers use `timeline_with_top`.
 pub fn timeline_area<S: TimelineHost>(s: &S, p: &palette::Pal, id: &str, t: Option<&Transcript>, pills: Vec<El>, header: Option<El>) -> El {
     style::set_content_w(s.content_width());
     let lane = jump::lane(!pills.is_empty());
-    let top = if header.is_some() { style::HEADER_H } else { 0.0 };
-    let body = jump::over(s, p, id, timeline::timeline_with_top(s, p, id, t, lane, top), pills, top);
-    let Some(hdr) = header else { return body };
-    col().key("timeline-stack").grow(1.0).shrink().min_h(0.0).w_full()
-        .child(col().key("session-header-overlay").pin(Some(0.0), Some(0.0), Some(0.0), None).paint_order(1).corners([10.0, 10.0, 0.0, 0.0]).fill(p.bg_base).child(hdr))
-        .child(body)
+    jump::over(s, p, id, timeline::timeline(s, p, id, t, lane, header), pills, 0.0)
 }
 
 /// Read-only session timeline region (`timeline_area` with no composer activity pills).
 pub fn read_only<S: TimelineHost>(s: &S, p: &palette::Pal, id: &str, t: Option<&Transcript>) -> El {
+    read_only_with_header(s, p, id, t, None)
+}
+
+/// Read-only timeline with an in-flow top slot, e.g. a compact "Load older" button.
+pub fn read_only_with_header<S: TimelineHost>(s: &S, p: &palette::Pal, id: &str, t: Option<&Transcript>, header: Option<El>) -> El {
     diagram::prepare(s);
-    timeline_area(s, p, id, t, Vec::new(), None)
+    timeline_area(s, p, id, t, Vec::new(), header)
 }
 
 /// Modal overlays opened from timeline rows (full-size image viewer, Mermaid diagram lightbox and

@@ -6,13 +6,12 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use opencode_kit::model::{self, Message, Transcript};
 use rune::{Color, El, col, el, row, text};
 
-use super::{MENU_INSET, PENDING_H, markdown_style};
+use super::{PENDING_H, markdown_style};
 use crate::palette::Pal;
 use crate::style::INSTANT;
 
 pub(super) struct BubbleChrome {
     pub(super) bubble: El,
-    pub(super) fill: Color,
     pub(super) surface: Color,
 }
 
@@ -61,7 +60,6 @@ pub(super) fn user_bubble_shell(
     };
     BubbleChrome {
         bubble,
-        fill,
         surface,
     }
 }
@@ -104,7 +102,6 @@ pub(super) fn match_pending_el(e: El, pending: bool, session: &str, id: &str, rt
 pub(super) struct BubbleFinish<'a> {
     pub(super) session: &'a str,
     pub(super) id: &'a str,
-    pub(super) fill: Color,
     pub(super) surface: Color,
     pub(super) pending: bool,
     pub(super) rtl: bool,
@@ -142,47 +139,16 @@ pub(super) fn build_bubble_face(
         None => bubble.pb(8.0).child(words),
     };
     if let Some(button) = menu {
-        // The bubble's colour fades in over 16 pt behind the chevron, so words under the corner
-        // never compete with it (`message-part.css:499-525`).
-        // It stands at the end of the first line, on its right when that line reads left to right
-        // and on its left when it reads right to left, so it never covers the prompt's first word.
-        let (from, to) = if f.rtl {
-            (f.fill, f.fill.alpha(0.0))
+        // Normal flow, outside the folded/clipped bubble: neither long text nor an unfolding
+        // message can paint beneath Copy. Hover changes opacity, never the reserved geometry.
+        let action = row().key("menu").min_h(20.0).mt(4.0).child(button);
+        let action = if f.rtl { action.self_start() } else { action.self_end() };
+        let action = if f.menu_open || crate::style::hover_none() {
+            action.opacity(1.0).opacity_motion(INSTANT)
         } else {
-            (f.fill.alpha(0.0), f.fill)
+            action.group_opacity(0.0, 1.0)
         };
-        let fade = el()
-            .key("menu-fade")
-            .w(16.0)
-            .h(20.0)
-            .linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, from), (1.0, to)]);
-        let under = el()
-            .key("menu-under")
-            .size(20.0, 20.0)
-            .fill(f.fill)
-            .child(button);
-        let corner = if f.rtl {
-            row()
-                .pin(Some(MENU_INSET), Some(MENU_INSET), None, None)
-                .child(under)
-                .child(fade)
-        } else {
-            row()
-                .pin(None, Some(MENU_INSET), Some(MENU_INSET), None)
-                .child(fade)
-                .child(under)
-        };
-        let corner = corner
-            .key("menu")
-            .unmirrored()
-            .dir(rune::Direction::Ltr)
-            .h(20.0)
-            .corners([4.0; 4]);
-        face = face.child(if f.menu_open || crate::style::hover_none() {
-            corner.opacity(1.0).opacity_motion(INSTANT)
-        } else {
-            corner.group_opacity(0.0, 1.0)
-        });
+        face = col().key("bubble-actions").hover_group_focus().child(face).child(at_edge(action));
     }
     face
 }

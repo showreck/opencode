@@ -56,7 +56,7 @@ pub(super) fn prompts_join_prose(a: &model::ProseText, b: &InboxItem) -> bool {
         && !super::attachments::any(&b.id)
 }
 
-/// A read-only host's corner button for a user prompt: Copy message (`copied::glyph`), as
+/// A read-only host's trailing action for a user prompt: Copy message (`copied::glyph`), as
 /// [`user_menu_button`] lays it out.
 pub fn default_user_menu<S: TimelineHost>(s: &S, p: &Pal, id: &str, body: &str) -> Option<El> {
     if body.trim().is_empty() {
@@ -80,7 +80,7 @@ pub fn default_user_menu<S: TimelineHost>(s: &S, p: &Pal, id: &str, body: &str) 
     )
 }
 
-/// The bubble's corner button (`Menu.Trigger` as a small ghost-muted `IconButton`,
+/// The bubble's action button (`Menu.Trigger` as a small ghost-muted `IconButton`,
 /// `icon-button.css`): 20 pt with 4 pt corners, the overlay's hover and press fills, and the
 /// pressed fill while its menu is `open`, which no hover or press adds to, as
 /// `:not([data-expanded])` keeps Desktop's hover off it. The host adds the glyph and the press.
@@ -101,10 +101,6 @@ pub fn user_menu_button(p: &Pal, key: String, label: &str, open: bool) -> El {
             .hover_motion(INSTANT, INSTANT)
     }
 }
-
-/// The chevron's inset from the bubble's top and trailing edges: 8 plus half of what a 21 pt
-/// line has over the 20 pt button (`message-part.css:507-511`).
-const MENU_INSET: f32 = 8.0 + (21.0 - 20.0) / 2.0;
 
 fn resolve_fold_scan<S: TimelineHost>(
     s: &S,
@@ -191,8 +187,8 @@ fn build_plain_bubble_words(
 /// `layer-02`, 8 by 12 inside, 10 pt corners, at most `min(82%, 64ch)` wide. A run of prompts
 /// sits 4 apart with the trailing corners tightened where they meet (`above`, `below`).
 ///
-/// Its actions open from a chevron in its top trailing corner, shown while the bubble is
-/// hovered (or its menu is open) over a 16 pt fade of the bubble's colour.
+/// Its actions occupy a separate trailing row below its content, revealed on hover or focus
+/// (always visible on touch). The slot stays reserved so revealing Copy never covers words.
 ///
 /// A pending steer draws on `layer-01`. The shared footer owns the final steer's status,
 /// so the caption never rides its bubble's flight in from the composer.
@@ -314,7 +310,6 @@ pub fn user_bubble<S: TimelineHost>(
         ui::BubbleFinish {
             session,
             id,
-            fill: chrome.fill,
             surface: chrome.surface,
             pending,
             rtl,
@@ -325,7 +320,7 @@ pub fn user_bubble<S: TimelineHost>(
             menu_open: open,
         },
     );
-    // A right-click anywhere on the bubble opens the chevron's menu, at the pointer.
+    // A right-click anywhere on the bubble opens its action menu at the pointer.
     let face = crate::images::menu::on_message::<S>(face, session, id);
     let status = if position == PromptPosition::PendingTail {
         None

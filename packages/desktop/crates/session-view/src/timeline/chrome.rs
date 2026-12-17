@@ -46,8 +46,8 @@ pub(super) struct ScrollFactsInput {
 pub(super) fn record_scroll_facts(marks: &crate::recall::Marks, input: ScrollFactsInput) {
     marks.set_header(input.sticky);
     let mut facts = crate::recall::ScrollFacts::timeline(
-        input.top > 0.0 || input.has_inline_header,
-        input.has_inline_header,
+        input.top > 0.0,
+        input.top > 0.0 && input.has_inline_header,
         input.t_eager,
         input.nested,
         input.more_above,
@@ -70,11 +70,11 @@ pub(super) fn timeline_stack_base(fade_floor: f32) -> El {
         .pt(crate::style::timeline_top())
         // Constant: Working's clearance over the activity pill lives in the run's turn's tail
         // (`RowContent::TurnTail`), which glides, so the room under the timeline never snaps.
-        .pb(((if crate::style::hover_none() {
-            104.0
+        .pb((if crate::style::touch_controls() {
+            24.0
         } else {
-            TAIL
-        }) - crate::working::LANE)
+            (if crate::style::hover_none() { 104.0 } else { TAIL }) - crate::working::LANE
+        })
             .max(fade_floor))
         // One selection across the whole timeline, as a page's: a drag runs from a prompt
         // through tools and replies, Cmd+A takes every message, and Shift+Arrow / Home / End
@@ -220,9 +220,9 @@ pub(super) fn timeline_viewport_shell(
         .min_h(0.0)
         .w_full()
         .scroll(ScrollSpec { stick_bottom: true })
-        // On touch devices, dragging the conversation dismisses the software keyboard (iOS Messages UX).
+        // On touch devices, the keyboard follows the downward drag and can be restored on release.
         .keyboard_dismiss_mode(if crate::style::touch_controls() {
-            KeyboardDismissMode::OnDrag
+            KeyboardDismissMode::Interactive
         } else {
             KeyboardDismissMode::None
         })
@@ -234,7 +234,7 @@ pub(super) fn timeline_viewport_shell(
         .role("region")
         .label_static(opencode_i18n::t!("ui.scrollView.ariaLabel"))
         .no_focus_ring()
-        // Either a legacy inline header or the non-sticky `HEADER_H` spacer preserving scroll
+        // Either an in-flow header or the non-sticky `HEADER_H` spacer preserving scroll
         // coordinates while the stationary overlay header sits outside `scroll-{id}` (`rune#6503`).
         .children(top_slot)
         // With older messages still to land above, the rows stand at the viewport's end even while

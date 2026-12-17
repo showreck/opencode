@@ -318,8 +318,9 @@ pub(super) fn turn_tail<S: TimelineHost>(
     let (y, height) = geometry(t, reply, sources.is_some(), interrupted, detail.tail);
     let lane_h = if reply.is_none() && !interrupted && !drawn && hint_absent { 0.0 } else { height };
     let copy_id = t.messages[reply.unwrap_or(anchor)].id();
-    let plugin_footer = if s.message_footer_version() != 0 {
-        turn_footer_info(t, reply.unwrap_or(anchor), !live).map_or_else(Vec::new, |info| s.message_footer(p, &info))
+    // A reply-less live turn owns only its status, never an orphan action below Working.
+    let plugin_footer = if !live && s.message_footer_version() != 0 {
+        turn_footer_info(t, reply.unwrap_or(anchor), true).map_or_else(Vec::new, |info| s.message_footer(p, &info))
     } else { Vec::new() };
     let (inline_footer, stacked_footer) = if reply.is_some() { (plugin_footer, Vec::new()) } else { (Vec::new(), plugin_footer) };
     let footer = settled::footer(s, p, t, reply, sources.as_ref(), interrupted, state.copy, true, tracks, state.mask, inline_footer, y);

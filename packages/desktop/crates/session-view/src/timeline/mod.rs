@@ -270,8 +270,8 @@ struct TimelineVirtualEnv {
 
 /// The timeline, running down to the composer under the pills' `lane` (`jump::over`): at its end
 /// its last row stands over the lane, clear of the fade into the composer. When `header` is
-/// `Some(hdr)`, mounts `hdr` directly inside `scroll-{id}` to preserve the legacy caller contract
-/// (prefer [`timeline_with_top`] with a stationary sibling overlay for `PoseOnly`).
+/// `Some(hdr)`, mounts `hdr` in normal flow at the top of `scroll-{id}`, without sticky clearance.
+/// Stationary identity headers instead use [`timeline_with_top`] with a sibling overlay.
 pub fn timeline<S: TimelineHost>(
     s: &S,
     p: &Pal,
@@ -280,12 +280,7 @@ pub fn timeline<S: TimelineHost>(
     lane: f32,
     header: Option<El>,
 ) -> El {
-    let top = if header.is_some() {
-        crate::style::HEADER_H
-    } else {
-        0.0
-    };
-    timeline_inner(s, p, id, t, lane, top, header)
+    timeline_inner(s, p, id, t, lane, 0.0, header)
 }
 
 /// The timeline with an explicit top header clearance `top` (`HEADER_H` when a stationary
@@ -314,11 +309,8 @@ fn timeline_inner<S: TimelineHost>(
     // the one that first draws the rows: until then the timeline keeps its loading look rather
     // than draw its end and then move to the place.
     let t = t.filter(|_| !s.ends().due(id));
-    let sticky = if top > 0.0 || header.is_some() {
-        crate::style::HEADER_H
-    } else {
-        0.0
-    };
+    // An in-flow header scrolls away; only a stationary overlay covers sticky disclosures.
+    let sticky = top;
     crate::style::set_sticky_top(sticky);
     crate::knobs::sync_tables(s.knobs());
     let (word_fade, growth_spec) =
@@ -345,9 +337,13 @@ fn timeline_inner<S: TimelineHost>(
             lane,
         },
     );
-    // At the end Jump to latest is hidden. The usual fade and activity
-    // lane clear the last line however the expanded prompt's controls fit.
-    let fade_floor = crate::jump::fade(s, crate::jump::lane(true).max(lane));
+    // At the end Jump to latest is hidden. Touch reserves only an actual activity lane,
+    // not an empty 44 pt pill plus its gap; the fade still clears the final line/footer.
+    let fade_floor = crate::jump::fade(s, if crate::style::touch_controls() {
+        lane
+    } else {
+        crate::jump::lane(true).max(lane)
+    });
     let (session_id, scroll_key) = marks.session_and_scroll_keys(id);
     let select_key = std::rc::Rc::clone(&scroll_key);
     let mut stack = marks.stack(
