@@ -38,8 +38,17 @@ fn readable_weight(dark: bool) -> f32 {
     }
 }
 
+/// Phones run tighter prose than Desktop's 14 pt: iOS and touch-driven layouts.
+fn touch_typography() -> bool { cfg!(target_os = "ios") || touch_controls() }
+
 /// Prose body font for the current readability mode.
 pub fn md_font(dark: bool) -> TextStyle {
+    if touch_typography() {
+        if !crate::readability::active() {
+            return TextStyle::new(13.0, 430.0).lh(19.0);
+        }
+        return TextStyle::new(13.25, readable_weight(dark)).lh(19.5).tracking(0.07).features("'cv05' 1");
+    }
     if !crate::readability::active() {
         return MD;
     }
@@ -55,6 +64,12 @@ fn heading_scale(specs: [(f32, f32, f32); 4], readable: bool) -> [TextStyle; 4] 
 
 /// Monotonic reply heading scale for the current readability mode.
 pub fn md_headings() -> [TextStyle; 4] {
+    if touch_typography() {
+        return heading_scale(
+            [(17.0, 700.0, 22.5), (15.5, 680.0, 21.0), (14.25, 660.0, 19.5), (13.5, 620.0, 19.0)],
+            crate::readability::active(),
+        );
+    }
     if !crate::readability::active() {
         return MD_H;
     }
@@ -63,6 +78,11 @@ pub fn md_headings() -> [TextStyle; 4] {
 
 /// User prompt bubble font for the current readability mode.
 pub fn bubble_font(dark: bool) -> TextStyle {
+    if touch_typography() {
+        let readable = crate::readability::active();
+        let style = TextStyle::new(13.5, if readable { readable_weight(dark) } else { 430.0 }).lh(19.5);
+        return if readable { style.tracking(0.05).features("'cv05' 1") } else { style };
+    }
     if !crate::readability::active() {
         return BUBBLE;
     }
@@ -470,7 +490,13 @@ fn hit_bg(p: &Pal) -> Color {
 pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
     let k = &crate::palette::kit(p);
     let readable = p.readable;
+    let touch = touch_typography();
     let [h1, h2, h3, h4] = md_headings();
+    let heading_margins = if touch { [(12.0, 4.0), (10.0, 3.0), (8.0, 3.0), (8.0, 2.5)] } else { [(16.0, 6.0), (14.0, 5.0), (12.0, 4.0), (10.0, 4.0)] };
+    let paragraph_margin = if touch { (0.0, 6.0) } else { (0.0, 8.0) };
+    let list = if touch { (16.0, 2.5) } else { (20.0, 3.5) };
+    let list_nested = if touch { (14.0, 16.0) } else { (16.0, 18.0) };
+    let inline_code = if touch { (0.85, 2.5) } else { (0.88, 3.0) };
     let md = MarkdownStyle::from_kit(k)
         .text(color)
         .muted(p.muted)
@@ -478,8 +504,8 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         .link_underline(Color::TRANSPARENT)
         .link_hover(p.accent_hover)
         .inline_code_bg(p.inline_code_bg)
-        .inline_code_font(0.88, 500.0)
-        .inline_code_pad(3.0)
+        .inline_code_font(inline_code.0, 500.0)
+        .inline_code_pad(inline_code.1)
         .code_block(p.code_bg, p.border)
         // Kit's default code margins are Desktop's: 12 over a block, 24 under it, so two blocks in a
         // row stand 24 apart (`markdown.css:486-488`, `pre { margin: 12px 0 24px }`).
@@ -500,12 +526,12 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         .heading_font(2, h2)
         .heading_font(3, h3)
         .heading_font(4, h4)
-        .heading_margin(1, 16.0, 6.0)
-        .heading_margin(2, 14.0, 5.0)
-        .heading_margin(3, 12.0, 4.0)
-        .heading_margin(4, 10.0, 4.0)
-        .paragraph_margin(0.0, 8.0);
-    let md = apply_task_checkbox(md.list(20.0, 3.5).list_markers_outside(true).list_nested_indent(16.0, 18.0), p, 12.0)
+        .heading_margin(1, heading_margins[0].0, heading_margins[0].1)
+        .heading_margin(2, heading_margins[1].0, heading_margins[1].1)
+        .heading_margin(3, heading_margins[2].0, heading_margins[2].1)
+        .heading_margin(4, heading_margins[3].0, heading_margins[3].1)
+        .paragraph_margin(paragraph_margin.0, paragraph_margin.1);
+    let md = apply_task_checkbox(md.list(list.0, list.1).list_markers_outside(true).list_nested_indent(list_nested.0, list_nested.1), p, 12.0)
         // Wide tables and code scroll sideways (`overflow: auto`): code at a hard edge with
         // its bar hidden, a table with `scrollbar.css`'s 4 pt transparent-track overlay thumb.
         .text_width(width)

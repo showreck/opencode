@@ -39,6 +39,11 @@ fn paste_plain_shortcut() -> Option<Shortcut> {
 /// Customizes Rune's built-in field menu for the session composer while preserving spelling
 /// suggestions, Rune's Cut/Copy/Paste selection-aware enablement, and Spellcheck entries.
 pub(super) fn build<S: ComposerHost>(s: &mut S, _ctx: &FieldMenuContext, base: PopupMenu) -> PopupMenu {
+    // UIKit's native edit bar already offers Cut / Copy / Paste / Select All; adding desktop-only
+    // entries would build a popup plan that conflicts with the native UIEditMenuInteraction bar.
+    if cfg!(target_os = "ios") {
+        return base;
+    }
     let edit = s.composer_edit();
     let (undo_len, redo_len) = edit.history_len();
     let can_undo = undo_len > 0 || edit.preedit().is_some();
