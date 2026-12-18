@@ -114,6 +114,8 @@ pub(super) struct BubbleFinish<'a> {
     pub(super) moving_fold: bool,
     pub(super) menu_open: bool,
     pub(super) left: bool,
+    /// Reaction pills, between the bubble and its hover actions.
+    pub(super) pills: Option<El>,
 }
 
 #[inline(never)]
@@ -152,7 +154,10 @@ pub(super) fn build_bubble_face(
         } else {
             action.group_opacity(0.0, 1.0)
         };
-        face = col().key("bubble-actions").hover_group_focus().child(face).child(at_edge(action));
+        let face_col = col().key("bubble-actions").hover_group_focus().child(face);
+        face = face_col.children(f.pills).child(at_edge(action));
+    } else if let Some(pills) = f.pills {
+        face = col().key("bubble-actions").child(face).child(pills);
     }
     face
 }
@@ -163,14 +168,13 @@ pub(super) fn wrap_bubble_row(
     status: Option<El>,
     over: f32,
     moving_fold: bool,
-    social: (Option<El>, Option<El>),
+    header: Option<El>,
 ) -> El {
     // A column sizes the bubble to its longest wrapped line instead of
     // shrinking the unwrapped text to the width limit.
-    let (header, pills) = social;
     let lane = col().w_frac(0.82).max_w(crate::style::bubble_max());
     let lane = if header.is_some() { lane.self_start().items_start() } else { lane.self_end().items_end() };
-    let lane = lane.children(header).child(face.max_w_frac(1.0)).children(pills);
+    let lane = lane.children(header).child(face.max_w_frac(1.0));
     let c = col().w_full().pt(over).child(lane);
     match status {
         Some(status) => {

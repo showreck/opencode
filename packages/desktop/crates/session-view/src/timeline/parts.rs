@@ -322,6 +322,7 @@ pub fn user_bubble<S: TimelineHost>(
             moving_fold,
             menu_open: open,
             left: author.is_some(),
+            pills: (!pending).then(|| crate::social::pills(s, p, id, author.is_some())).flatten(),
         },
     );
     // A right-click anywhere on the bubble opens its action menu at the pointer.
@@ -332,8 +333,7 @@ pub fn user_bubble<S: TimelineHost>(
         s.user_status(p, id)
     };
     let header = author.as_ref().map(|a| crate::social::header(p, a));
-    let pills = (!pending).then(|| crate::social::pills(s, p, id, author.is_some())).flatten();
-    ui::wrap_bubble_row(face, status, over, moving_fold, (header, pills))
+    ui::wrap_bubble_row(face, status, over, moving_fold, header)
 }
 
 const PENDING_H: f32 = 24.0;
