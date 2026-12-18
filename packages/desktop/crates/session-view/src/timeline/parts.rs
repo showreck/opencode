@@ -214,10 +214,13 @@ pub fn user_bubble<S: TimelineHost>(
         top: over,
         fold,
     } = place;
+    let author = (!pending).then(|| s.message_author(id)).flatten();
+    let colors = author.as_ref().map(|a| crate::social::tint(p.dark, a.tint));
     let menu = s.user_menu(p, session, id, body, pending);
-    let open = s.user_menu_open_on(id);
-    let chrome = ui::user_bubble_shell(p, pending, above, below, glow);
-    let ink = if pending { p.muted } else { p.text };
+    let menu = if pending { menu } else { crate::social::with_picker(s, p, id, menu) };
+    let open = s.user_menu_open_on(id) || crate::social::is_open(s, id);
+    let chrome = ui::user_bubble_shell(p, pending, above, below, glow, colors.map(|c| c[1]));
+    let ink = colors.map_or(if pending { p.muted } else { p.text }, |c| c[2]);
     let inline = quotes.is_some() && s.inline_quotes();
     let has_body = !body.trim().is_empty();
     let quotes_beside = !inline && quotes.is_some() && has_body;
@@ -318,6 +321,7 @@ pub fn user_bubble<S: TimelineHost>(
             folded,
             moving_fold,
             menu_open: open,
+            left: author.is_some(),
         },
     );
     // A right-click anywhere on the bubble opens its action menu at the pointer.
@@ -327,7 +331,9 @@ pub fn user_bubble<S: TimelineHost>(
     } else {
         s.user_status(p, id)
     };
-    ui::wrap_bubble_row(face, status, over, moving_fold)
+    let header = author.as_ref().map(|a| crate::social::header(p, a));
+    let pills = (!pending).then(|| crate::social::pills(s, p, id, author.is_some())).flatten();
+    ui::wrap_bubble_row(face, status, over, moving_fold, (header, pills))
 }
 
 const PENDING_H: f32 = 24.0;

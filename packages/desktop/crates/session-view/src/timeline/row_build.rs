@@ -154,7 +154,7 @@ impl RowSpec {
             ),
             (quotes, fold_spring),
             [fold.viewport.to_bits(), top.to_bits()],
-            (s.user_status_version(id), md_aux),
+            (crate::social::stamp(s, id), md_aux),
             (turn, more),
         );
         let ver_hash = stamp_cache::hash_content_ver(stamp_cache::TAG_USER, ver);

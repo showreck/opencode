@@ -251,7 +251,7 @@ fn shape_inner<S: TimelineHost>(s: &S, t: &Transcript, r: &RowSpec, layout: u64,
             layout, &t.session, &r.key, id.as_str(), text,
             [*above, *below, fold_user, open, s.assistive()],
             [top.to_bits(), viewport.to_bits()],
-            quotes, s.user_status_version(id), md_shape,
+            quotes, crate::social::stamp(s, id), md_shape,
         )
             .hash(&mut h);
         return Some(h.finish());

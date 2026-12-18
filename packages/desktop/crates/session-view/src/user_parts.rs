@@ -169,7 +169,13 @@ pub fn bubble_badges<S: TimelineHost>(s: &S, p: &Pal, id: &str, body: &str, ink:
     } else {
         (body.to_owned(), Vec::new())
     };
-    if marks.is_empty() && !has_url {
+    let people = if has_at {
+        let taken: Vec<_> = marks.iter().map(|m| m.range.clone()).collect();
+        crate::social::people(s, p, &text, &taken)
+    } else {
+        Vec::new()
+    };
+    if marks.is_empty() && people.is_empty() && !has_url {
         return (text, Vec::new(), Vec::new(), Vec::new(), Vec::new());
     }
     let mut links: Vec<(usize, rune::Link)> = marks
@@ -207,10 +213,12 @@ pub fn bubble_badges<S: TimelineHost>(s: &S, p: &Pal, id: &str, body: &str, ink:
         .filter(|m| matches!(m.kind, MentionKind::File | MentionKind::Image | MentionKind::Directory))
         .map(|m| m.range.clone())
         .collect();
-    let pills = marks
+    let mut pills: Vec<_> = marks
         .into_iter()
         .map(|m| (m.range, mention_style(p, m.kind).fg(ink)))
+        .chain(people)
         .collect();
+    pills.sort_by_key(|(r, _)| r.start);
     (text, pills, spans, links, paths)
 }
 

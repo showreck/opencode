@@ -22,17 +22,20 @@ pub(super) fn user_bubble_shell(
     above: bool,
     below: bool,
     glow: f32,
+    other: Option<Color>,
 ) -> BubbleChrome {
     let (top, end) = (
         if above { 4.0 } else { 10.0 },
         if below { 4.0 } else { 10.0 },
     );
-    let fill = if pending { p.layer1 } else { p.layer2 };
+    // Another human's bubble sits on the leading wall, its tightened corners facing it.
+    let corners = if other.is_some() { [top, 10.0, 10.0, end] } else { [10.0, top, end, 10.0] };
+    let fill = other.unwrap_or(if pending { p.layer1 } else { p.layer2 });
     let mut bubble = col()
         .key("bubble")
         .px(12.0)
         .pt(8.0)
-        .corners([10.0, top, end, 10.0])
+        .corners(corners)
         .fill(fill)
         .hover_group_focus()
         // The bubble stays in the timeline's direction, so its tightened corners always face the
@@ -46,7 +49,7 @@ pub(super) fn user_bubble_shell(
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h_full()
-                .corners([10.0, top, end, 10.0])
+                .corners(corners)
                 .fill(lift.alpha(0.1))
                 .opacity(glow)
                 .opacity_motion(INSTANT),
@@ -110,6 +113,7 @@ pub(super) struct BubbleFinish<'a> {
     pub(super) folded: bool,
     pub(super) moving_fold: bool,
     pub(super) menu_open: bool,
+    pub(super) left: bool,
 }
 
 #[inline(never)]
@@ -142,7 +146,7 @@ pub(super) fn build_bubble_face(
         // Normal flow, outside the folded/clipped bubble: neither long text nor an unfolding
         // message can paint beneath Copy. Hover changes opacity, never the reserved geometry.
         let action = row().key("menu").min_h(20.0).mt(4.0).child(button);
-        let action = if f.rtl { action.self_start() } else { action.self_end() };
+        let action = if f.rtl || f.left { action.self_start() } else { action.self_end() };
         let action = if f.menu_open || crate::style::hover_none() {
             action.opacity(1.0).opacity_motion(INSTANT)
         } else {
@@ -154,15 +158,19 @@ pub(super) fn build_bubble_face(
 }
 
 #[inline(never)]
-pub(super) fn wrap_bubble_row(face: El, status: Option<El>, over: f32, moving_fold: bool) -> El {
+pub(super) fn wrap_bubble_row(
+    face: El,
+    status: Option<El>,
+    over: f32,
+    moving_fold: bool,
+    social: (Option<El>, Option<El>),
+) -> El {
     // A column sizes the bubble to its longest wrapped line instead of
     // shrinking the unwrapped text to the width limit.
-    let lane = col()
-        .w_frac(0.82)
-        .max_w(crate::style::bubble_max())
-        .self_end()
-        .items_end()
-        .child(face.max_w_frac(1.0));
+    let (header, pills) = social;
+    let lane = col().w_frac(0.82).max_w(crate::style::bubble_max());
+    let lane = if header.is_some() { lane.self_start().items_start() } else { lane.self_end().items_end() };
+    let lane = lane.children(header).child(face.max_w_frac(1.0)).children(pills);
     let c = col().w_full().pt(over).child(lane);
     match status {
         Some(status) => {
