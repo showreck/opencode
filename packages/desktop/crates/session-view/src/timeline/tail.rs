@@ -39,6 +39,8 @@ pub struct MessageFooterInfo<'a> {
     pub steps: u32,
     /// Total time the turn's assistant steps worked, in milliseconds.
     pub worked_ms: u64,
+    /// Unix epoch milliseconds when the turn's final assistant step completed (or started).
+    pub completed_ms: i64,
     pub completed: bool,
 }
 
@@ -59,6 +61,7 @@ impl std::hash::Hash for MessageFooterInfo<'_> {
             self.cost.to_bits(),
             self.steps,
             self.worked_ms,
+            self.completed_ms,
             self.completed,
         )
             .hash(state);
@@ -90,6 +93,7 @@ pub(super) fn turn_footer_info<'a>(t: &'a Transcript, idx: usize, completed: boo
     let mut cost = 0.0f64;
     let mut steps = 0u32;
     let mut worked_ms = 0u64;
+    let mut completed_ms = 0i64;
     for msg in t.messages.get(from..end).into_iter().flatten() {
         if let Message::Assistant(a) = msg {
             if message_id.is_none() {
@@ -101,6 +105,10 @@ pub(super) fn turn_footer_info<'a>(t: &'a Transcript, idx: usize, completed: boo
             // recovers that step's worked duration.
             if a.created > 0 && let Some(done) = a.completed.get() {
                 worked_ms = worked_ms.saturating_add(done.saturating_sub(a.created).max(0) as u64);
+            }
+            let at = a.completed.get().unwrap_or(a.created);
+            if at > 0 {
+                completed_ms = at;
             }
             if let Some(tok) = a.tokens() {
                 input_tokens = input_tokens.saturating_add(tok.input);
@@ -132,6 +140,7 @@ pub(super) fn turn_footer_info<'a>(t: &'a Transcript, idx: usize, completed: boo
         cost,
         steps,
         worked_ms,
+        completed_ms,
         completed,
     })
 }

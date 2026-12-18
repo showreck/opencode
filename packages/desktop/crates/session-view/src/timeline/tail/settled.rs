@@ -30,10 +30,11 @@ pub(super) fn footer<S: TimelineHost>(
         let chip = sources.filter(|_| shown || leaving).map(|c| crate::sources_chip::chip(s, p, c));
         let button = copy_button(s, p, &t.session, t.messages[i].id(), shown);
         let margin = if chip.is_some() { 4.0 } else if label { 0.0 } else { COPY_AT.0 };
+        let has_plugin = !plugin_footer.is_empty();
         let mut content = row().key("actions").min_h(COPY).gap(4.0).center_y().frame_motion(INSTANT)
             .child(button.ml(margin))
             .children(plugin_footer);
-        if shown || leaving {
+        if !has_plugin && (shown || leaving) {
             let meta = reply_meta(s, t, i);
             if !meta.is_empty() { content = content.child(meta_row(p, meta)); }
         }
