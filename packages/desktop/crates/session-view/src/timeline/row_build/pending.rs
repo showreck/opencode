@@ -147,7 +147,7 @@ impl RowSpec {
             return None;
         };
         if s.user_glow_at(id).is_some()
-            || s.user_menu_open_on(id)
+            || crate::social::menu_open(s, id)
             || !model::user_comments(id).is_empty()
             || !opencode_kit::mention::user_mentions(id).is_empty()
             || text.may_have_session_id()
