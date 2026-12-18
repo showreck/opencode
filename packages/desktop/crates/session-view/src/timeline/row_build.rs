@@ -106,7 +106,7 @@ impl RowSpec {
             return None;
         };
         if s.user_glow_at(id).is_some()
-            || s.user_menu_open_on(id)
+            || crate::social::menu_open(s, id)
             || !model::user_comments(id).is_empty()
         {
             return None;
@@ -154,7 +154,7 @@ impl RowSpec {
             ),
             (quotes, fold_spring),
             [fold.viewport.to_bits(), top.to_bits()],
-            (crate::social::stamp(s, id), md_aux),
+            (s.user_status_version(id), md_aux),
             (turn, more),
         );
         let ver_hash = stamp_cache::hash_content_ver(stamp_cache::TAG_USER, ver);

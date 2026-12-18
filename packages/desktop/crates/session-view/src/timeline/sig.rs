@@ -525,8 +525,8 @@ pub(in super::super) fn spec_sig<S: TimelineHost>(
             },
             line_hold: &|| s.line_hold(),
             expanded: &|| s.expanded(),
-            user_blocked: &|id| s.user_glow_at(id).is_some() || s.user_menu_open_on(id),
-            user_status_version: &|id| crate::social::stamp(s, id),
+            user_blocked: &|id| s.user_glow_at(id).is_some() || crate::social::menu_open(s, id),
+            user_status_version: &|id| s.user_status_version(id),
             user_mentions_hash: &|id, text| user_mentions_hash(s, id, text),
             subagent_stamp: &|step| {
                 let sub = group_hash::subagent_row_stamp(s, &t.session, step);

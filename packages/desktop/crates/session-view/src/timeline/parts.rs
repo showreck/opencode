@@ -218,7 +218,7 @@ pub fn user_bubble<S: TimelineHost>(
     let colors = author.as_ref().map(|a| crate::social::tint(p.dark, a.tint));
     let menu = s.user_menu(p, session, id, body, pending);
     let menu = if pending { menu } else { crate::social::with_picker(s, p, (session, id), menu) };
-    let open = s.user_menu_open_on(id) || crate::social::is_open(s, id);
+    let open = crate::social::menu_open(s, id);
     let chrome = ui::user_bubble_shell(p, pending, above, below, glow, colors.map(|c| c[1]));
     let ink = colors.map_or(if pending { p.muted } else { p.text }, |c| c[2]);
     let inline = quotes.is_some() && s.inline_quotes();

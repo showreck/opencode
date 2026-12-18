@@ -6,7 +6,6 @@
 //! default is `None`/empty/`false`, so a single-player host renders exactly as before. Hosts fold
 //! their author and reaction state into [`TimelineHost::user_status_version`].
 
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 
 use rune::{Color, El, Icon, PillStyle, TextStyle, Tx, el, row, text};
@@ -122,11 +121,9 @@ pub(crate) fn is_open<S: TimelineHost>(s: &S, id: &str) -> bool {
     s.can_react(id) && s.expanded().contains(&open_key(id))
 }
 
-/// The user-row memo stamp: the host's status version plus whether the picker is open.
-pub(crate) fn stamp<S: TimelineHost>(s: &S, id: &str) -> u64 {
-    let mut h = DefaultHasher::new();
-    (s.user_status_version(id), is_open(s, id)).hash(&mut h);
-    h.finish()
+/// The prompt's actions are pinned open (host menu or quick-react bar): its row skips the memos.
+pub(crate) fn menu_open<S: TimelineHost>(s: &S, id: &str) -> bool {
+    s.user_menu_open_on(id) || is_open(s, id)
 }
 
 fn chip<S: TimelineHost>(p: &Pal, at: (&str, &str), emoji: &str, count: Option<(usize, bool)>, live: bool) -> El {
@@ -137,10 +134,10 @@ fn chip<S: TimelineHost>(p: &Pal, at: (&str, &str), emoji: &str, count: Option<(
     };
     let mut c = row()
         .key(format!("react-{emoji}"))
-        .h(22.0)
+        .h(20.0)
         .px(if count.is_some() { 7.0 } else { 4.0 })
         .center_y()
-        .radius(11.0)
+        .radius(10.0)
         .child(text(label).font(CHIP).color(if mine { p.text } else { p.muted }));
     if count.is_some() {
         c = c.fill(if mine { p.accent.alpha(0.18) } else { p.text.alpha(0.06) });
