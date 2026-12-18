@@ -217,7 +217,7 @@ pub fn user_bubble<S: TimelineHost>(
     let author = (!pending).then(|| s.message_author(id)).flatten();
     let colors = author.as_ref().map(|a| crate::social::tint(p.dark, a.tint));
     let menu = s.user_menu(p, session, id, body, pending);
-    let menu = if pending { menu } else { crate::social::with_picker(s, p, id, menu) };
+    let menu = if pending { menu } else { crate::social::with_picker(s, p, (session, id), menu) };
     let open = s.user_menu_open_on(id) || crate::social::is_open(s, id);
     let chrome = ui::user_bubble_shell(p, pending, above, below, glow, colors.map(|c| c[1]));
     let ink = colors.map_or(if pending { p.muted } else { p.text }, |c| c[2]);
@@ -322,7 +322,7 @@ pub fn user_bubble<S: TimelineHost>(
             moving_fold,
             menu_open: open,
             left: author.is_some(),
-            pills: (!pending).then(|| crate::social::pills(s, p, id, author.is_some())).flatten(),
+            pills: (!pending).then(|| crate::social::pills(s, p, (session, id), author.is_some())).flatten(),
         },
     );
     // A right-click anywhere on the bubble opens its action menu at the pointer.

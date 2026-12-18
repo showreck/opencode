@@ -129,7 +129,7 @@ pub(crate) fn stamp<S: TimelineHost>(s: &S, id: &str) -> u64 {
     h.finish()
 }
 
-fn chip<S: TimelineHost>(p: &Pal, id: &str, emoji: &str, count: Option<(usize, bool)>, live: bool) -> El {
+fn chip<S: TimelineHost>(p: &Pal, at: (&str, &str), emoji: &str, count: Option<(usize, bool)>, live: bool) -> El {
     let mine = count.is_some_and(|(_, m)| m);
     let label = match count {
         Some((n, _)) => format!("{emoji} {n}"),
@@ -151,32 +151,35 @@ fn chip<S: TimelineHost>(p: &Pal, id: &str, emoji: &str, count: Option<(usize, b
     if !live {
         return c;
     }
-    let (id, emoji) = (id.to_owned(), emoji.to_owned());
+    let ((session, id), emoji) = ((at.0.to_owned(), at.1.to_owned()), emoji.to_owned());
     c.role("button")
         .label(format!("React {emoji}"))
         .hover(p.hover)
         .press(p.pressed)
         .hover_motion(INSTANT, INSTANT)
         .on_press(move |s: &mut S, tx: &mut Tx| {
-            s.expanded_mut().remove(&open_key(&id));
+            s.expanded_mut().remove_for(Some(&session), &open_key(&id));
             s.react(&id, &emoji, tx);
         })
 }
 
 /// The prompt's reaction pills (`🚀 2`), each toggling the viewer's own reaction; `None` without.
-pub(crate) fn pills<S: TimelineHost>(s: &S, p: &Pal, id: &str, left: bool) -> Option<El> {
+pub(crate) fn pills<S: TimelineHost>(s: &S, p: &Pal, at: (&str, &str), left: bool) -> Option<El> {
+    let id = at.1;
     let list = s.message_reactions(id);
     if list.is_empty() {
         return None;
     }
     let live = s.can_react(id);
-    let chips = list.iter().map(|r| chip::<S>(p, id, &r.emoji, Some((r.count, r.mine)), live));
+    let chips = list.iter().map(|r| chip::<S>(p, at, &r.emoji, Some((r.count, r.mine)), live));
     let r = row().key("reactions").gap(4.0).mt(4.0).children(chips);
     Some(if left { r.self_start() } else { r.self_end() })
 }
 
-/// The bubble's hover actions plus a smiley toggling the five-emoji quick bar.
-pub(crate) fn with_picker<S: TimelineHost>(s: &S, p: &Pal, id: &str, menu: Option<El>) -> Option<El> {
+/// The bubble's hover actions plus a smiley toggling the five-emoji quick bar (session-scoped,
+/// so hosts that memoize on `Disclosures::session_stamp` see it open).
+pub(crate) fn with_picker<S: TimelineHost>(s: &S, p: &Pal, at: (&str, &str), menu: Option<El>) -> Option<El> {
+    let (session, id) = (at.0.to_owned(), at.1);
     if !s.can_react(id) {
         return menu;
     }
@@ -184,10 +187,10 @@ pub(crate) fn with_picker<S: TimelineHost>(s: &S, p: &Pal, id: &str, menu: Optio
     let toggle = crate::timeline::user_menu_button(p, format!("react-open-{id}"), "Add reaction", open)
         .child(text("☺").font(CHIP).color(p.icon_muted))
         .on_press(move |s: &mut S, _tx: &mut Tx| {
-            if !s.expanded_mut().remove(&key) {
-                s.expanded_mut().insert(key.clone());
+            if !s.expanded_mut().remove_for(Some(&session), &key) {
+                s.expanded_mut().insert_for(Some(&session), key.clone());
             }
         });
-    let quick = open.then(|| row().key("react-quick").gap(2.0).children(EMOJI.map(|e| chip::<S>(p, id, e, None, true))));
+    let quick = open.then(|| row().key("react-quick").gap(2.0).children(EMOJI.map(|e| chip::<S>(p, at, e, None, true))));
     Some(row().gap(2.0).center_y().children(menu).child(toggle).children(quick))
 }
