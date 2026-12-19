@@ -166,8 +166,10 @@ struct PromptFieldSpec<'a> {
 
 #[inline(never)]
 fn prompt_field_face(p: &Pal, spec: PromptFieldSpec<'_>) -> El {
-    let mut prompt =
-        prompt_dir(crate::style::field(spec.edit, spec.prompt_font), spec.shell).key("prompt");
+    // A long unbroken word (a URL, a hash, `Aaaa…`) breaks at the field's width instead of
+    // running past the composer's edge (`overflow-wrap: anywhere`).
+    let field = crate::style::field(spec.edit, spec.prompt_font).wrap_anywhere();
+    let mut prompt = prompt_dir(field, spec.shell).key("prompt");
     if spec.assistive {
         prompt = prompt
             .label_static(opencode_i18n::t!("ui.promptInput.label"))
