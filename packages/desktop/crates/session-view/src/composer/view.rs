@@ -198,6 +198,10 @@ fn prompt_field_face(p: &Pal, spec: PromptFieldSpec<'_>) -> El {
         } else {
             rune::EnterKeyHint::Send
         })
+        // A touch keyboard's Return is the `Enter` key it shows: a new line, never a send (the
+        // Send button sends; a hardware keyboard's primary+Return still does). Desktop keeps
+        // Return = send, Shift+Return = new line.
+        .return_inserts_newline(opencode_ui::style::touch_controls())
 }
 
 thread_local! {
