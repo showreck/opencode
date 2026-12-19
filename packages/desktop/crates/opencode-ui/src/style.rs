@@ -317,13 +317,11 @@ pub fn set_sticky_top(top: f32) { STICKY_TOP.set(top); }
 /// timeline (`--sticky-accordion-top: var(--session-header-height, 48px)`), else at the top.
 pub fn sticky_top() -> f32 { STICKY_TOP.get() }
 
-/// A text field (`rune::text_input`), as `base.css`'s touch rule has every field: on a phone it
-/// types at 16 (iOS zooms to a smaller one) while its placeholder keeps the design's size.
+/// A text field (`rune::text_input`) at the design's own size on every device: Rune's native
+/// editor never zooms on focus the way iOS Safari does, so a phone keeps the 13.5 pt prompt that
+/// matches the chat bubbles instead of `base.css`'s 16 pt touch override.
 pub fn field(edit: &rune::TextEdit, style: TextStyle) -> El {
-    if !touch_controls() {
-        return rune::text_input(edit, style);
-    }
-    rune::text_input(edit, TextStyle { size: 16.0, ..style }).placeholder_font(style)
+    rune::text_input(edit, style)
 }
 
 /// CSS hover-reveal: always visible when the primary pointer cannot hover.

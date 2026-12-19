@@ -198,6 +198,24 @@ fn prompt_field_face(p: &Pal, spec: PromptFieldSpec<'_>) -> El {
         })
 }
 
+thread_local! {
+    static SCROLLED_END: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Scrolls `editor-scroll` to its end once per new [`ComposerHost::composer_scroll_to_end`]
+/// stamp, from the content's layout: it lands after the appended text grew the editor, and
+/// after a freshly remounted editor (a phone face swap) has its first layout.
+fn scroll_to_end<S: ComposerHost + 'static>(pad: El, stamp: u64) -> El {
+    if stamp == 0 || SCROLLED_END.get() == stamp {
+        return pad;
+    }
+    pad.on_layout_tx(move |_: &mut S, _, tx: &mut rune::Tx| {
+        if SCROLLED_END.replace(stamp) != stamp {
+            tx.scroll_to_y("editor-scroll", f32::MAX);
+        }
+    })
+}
+
 #[inline(never)]
 fn prompt_pad_frame(
     p: &Pal,
@@ -505,7 +523,7 @@ pub fn composer_in<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {
                     s.composer_send(tx);
                 }
             });
-            let pad = prompt_pad_frame(p, prompt, fade, ghost, empty);
+            let pad = scroll_to_end::<S>(prompt_pad_frame(p, prompt, fade, ghost, empty), s.composer_scroll_to_end());
             let scrolled = crate::scroller::scroller("editor-scroll")
                 .bar(crate::scroller::Bar::Styled(crate::scroller::native_bar(p)))
                 .build::<S>(p, prompt_viewport_face(fade, held.is_some()), pad);

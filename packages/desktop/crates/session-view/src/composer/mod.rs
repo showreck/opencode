@@ -291,6 +291,10 @@ pub trait ComposerHost: TimelineHost {
     /// words while it is on, outside shell mode (`editor.tsx:318`).
     fn composer_spellcheck(&self) -> bool { false }
     fn composer_dictating(&self) -> bool { false }
+    /// Bumped by the host when it appends to the draft programmatically (a dictation landing):
+    /// each new stamp scrolls `editor-scroll` to its end on the next layout, also right after the
+    /// editor remounts (a phone face swap). `0`: never.
+    fn composer_scroll_to_end(&self) -> u64 { 0 }
     /// The composer sits on docks above it (`data-dock-border-underlay`, a session's): a 0.5 pt
     /// ring of the page's colour under its elevation masks the tray edges it overlaps.
     fn composer_border_underlay(&self) -> bool { false }
