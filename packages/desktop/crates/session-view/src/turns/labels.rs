@@ -46,7 +46,7 @@ fn fit_track<'a, S: TimelineHost>(
     reserved: f32,
     activity_hash: Option<u64>,
 ) -> TrackFit<'a> {
-    let inset = TRIGGER_CHEVRON_W + reserved;
+    let inset = TRIGGER_CHEVRON_W + reserved + crate::style::Rows::of(s).icon_width();
     let upper = track_width_upper(a);
     if upper <= 0.5 || !crate::tools::column_below(s, session, upper + inset) {
         return TrackFit::Full;

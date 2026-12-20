@@ -12,7 +12,8 @@ use opencode_kit::model::{Message, ToolStatus, Transcript};
 
 use super::blocks::{ScriptChangeItem, fill_script_changes, is_open_in, with_key};
 use super::plan::GroupPlan;
-use super::view::{ROW_MIN_H, is_work, work_notice_id};
+use super::view::{is_work, work_notice_id};
+use crate::style::Rows;
 use super::{Step, call, file_like, grouped_read, named_skill, script_change};
 use crate::TimelineHost;
 use crate::disclosure::Disclosures;
@@ -191,10 +192,10 @@ fn press_group_tail_in<'t>(
             if let [loc] = locs {
                 return loc
                     .step(slice, params.script_diffs)
-                    .map_or(ROW_MIN_H, |step| (hooks.measure)(&[step], live, &plan));
+                    .map_or(Rows::current().stride(), |step| (hooks.measure)(&[step], live, &plan));
             }
             crate::timeline::group_hash::steps_from_locs(locs, slice, params.script_diffs)
-                .map_or(ROW_MIN_H, |steps| (hooks.measure)(&steps, live, &plan))
+                .map_or(Rows::current().stride(), |steps| (hooks.measure)(&steps, live, &plan))
         })
         .map(|skip| (skip, rows));
     }
@@ -319,8 +320,9 @@ fn row_height_in(
     plan: &GroupPlan,
     hooks: &RowHeightHooks<'_>,
 ) -> f32 {
+    let stride = plan.layout.stride();
     let Some(first) = steps.first() else {
-        return ROW_MIN_H;
+        return stride;
     };
     match first {
         st if is_work(st) => {
@@ -333,33 +335,33 @@ fn row_height_in(
                     .filter_map(crate::activity::label::step_event)
                     .filter(|e| e.title.is_some())
                     .count();
-                (1 + items) as f32 * ROW_MIN_H
+                (1 + items) as f32 * stride
             } else {
-                ROW_MIN_H
+                stride
             }
         }
         Step::Thought { msg, index, .. } => {
             thought_run_height_in(expanded, (hooks.thinking_default)(), msg, *index, steps)
         }
-        // `grouped_notice` is a 16 pt line with 0 overhang + 16 pt `GROUP_GAP` = 32 pt (`ROW_MIN_H`).
-        Step::Notice(_) => ROW_MIN_H,
+        // `grouped_notice` is a 16 pt line with 0 overhang plus the gap to the next row.
+        Step::Notice(_) => 16.0 + plan.layout.step_gap(0.0, 0.0),
         Step::Text { body } => {
-            prose_height(&body.prefix(PROSE_MAX_BYTES), PROSE_MAX_BYTES, 110.0, 16.0).max(ROW_MIN_H)
+            prose_height(&body.prefix(PROSE_MAX_BYTES), PROSE_MAX_BYTES, 110.0, 16.0).max(stride)
         }
-        st if grouped_read(st) || named_skill(st) => ROW_MIN_H,
+        st if grouped_read(st) || named_skill(st) => stride,
         _ if file_like(first) || matches!(first, Step::Change { .. }) => {
             file_run_height_in(steps, hooks.est_changes, hooks.est_calls)
         }
         st if st.tool_ref().is_some() => {
             let Some(t) = st.tool_ref() else {
-                return ROW_MIN_H;
+                return stride;
             };
             let c = Call::from_payload(t.id, t.name, t.status, t.payload);
             let after_changes = plan.after.contains(t.id);
             let is_shell_msg = c.summary().shell_message;
             (hooks.tool_row)(&c, live || is_shell_msg, after_changes)
         }
-        _ => ROW_MIN_H,
+        _ => stride,
     }
 }
 
@@ -393,9 +395,9 @@ fn row_height(
                     sticky: 0.0,
                 };
                 if s.shows_body_with(cx, c, after_changes) {
-                    ROW_MIN_H + tool_body_height(s, cx, c, after_changes)
+                    Rows::current().stride() + tool_body_height(s, cx, c, after_changes)
                 } else {
-                    ROW_MIN_H
+                    Rows::current().stride()
                 }
             },
         },
@@ -453,7 +455,7 @@ fn file_run_height_in(
         };
         i += n;
     }
-    total.max(ROW_MIN_H)
+    total.max(Rows::current().stride())
 }
 
 #[inline(never)]
@@ -570,7 +572,7 @@ fn tool_body_height(s: &dyn ops::HeightsOps, cx: Ctx<'_>, c: &Call<'_>, after_ch
                 if open { 108.0 } else { 48.0 }
             } else if !open {
                 // Collapsed composer `shell_message` with a 24 pt error card below it.
-                24.0
+                Rows::current().height().min(24.0)
             } else if out_len == 0 {
                 shell_open_body_height(c, "")
             } else {
@@ -589,7 +591,7 @@ fn tool_body_height(s: &dyn ops::HeightsOps, cx: Ctx<'_>, c: &Call<'_>, after_ch
         }
         "execute" if c.script_failed() => CALL_H,
         "edit" | "multiedit" | "write" | "patch" | "apply_patch" => {
-            (s.estimate_file_calls_height(cx.session, &[*c]) - ROW_MIN_H).max(0.0)
+            (s.estimate_file_calls_height(cx.session, &[*c]) - Rows::current().stride()).max(0.0)
         }
         "websearch" => websearch_body_height(c),
         name if crate::turns::codemode::split_tool_namespace(name).is_some() => {
@@ -610,7 +612,7 @@ fn thought_run_height_in(
     if !with_key(format_args!("r-{msg}-{index}"), |key| {
         is_open_in(expanded, key, default)
     }) {
-        return ROW_MIN_H;
+        return Rows::current().stride();
     }
     let mut rem = PROSE_MAX_BYTES;
     let mut non_empty = 0usize;
@@ -636,9 +638,9 @@ fn thought_run_height_in(
         body_h += prose_height(&trimmed[..take], take, 110.0, 16.0);
     }
     if non_empty == 0 {
-        ROW_MIN_H
+        Rows::current().stride()
     } else {
-        ROW_MIN_H + body_h.min(PROSE_MAX_H)
+        Rows::current().stride() + body_h.min(PROSE_MAX_H)
     }
 }
 

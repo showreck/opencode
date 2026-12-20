@@ -279,7 +279,7 @@ pub fn rows<S: TimelineHost>(s: &S, t: &Transcript) -> Rc<Projection> { rows_ops
 fn project_unversioned_cold(host: &ProjectHost<'_>, t: &Transcript, inp: &Inputs<'_>) -> Rc<Projection> {
     let out = span::project_with(host, t, inp, 0..inp.shown(), true);
     Rc::new(Projection::new(
-        out.chunks, out.turns, None, t, inp.timeline_tiles(), None, inp.older(),
+        out.chunks, out.turns, None, t, inp.layout(), None, inp.older(),
         HeightsMeta { generation: next_heights_generation(), stable_rows: usize::MAX, stamp_settled_rows: usize::MAX },
     ))
 }

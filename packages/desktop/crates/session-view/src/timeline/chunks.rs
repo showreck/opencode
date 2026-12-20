@@ -132,7 +132,7 @@ pub(super) fn project_chunk(
     detail: &Detail,
     script_diffs: bool,
     flatten: bool,
-    tiles: bool,
+    layout: crate::style::Rows,
     lead: bool,
 ) -> Chunk {
     let mut rows = Vec::new();
@@ -146,11 +146,11 @@ pub(super) fn project_chunk(
         detail,
         script_diffs,
         flatten,
-        tiles,
+        layout,
         lead,
     );
     let count = relocate_rows(&mut rows, start, from, blocks, true);
-    rhythm::space(t, tiles, &mut rows);
+    rhythm::space(t, layout, &mut rows);
     let mut last_step = None;
     let mut last_reply = None;
     let mut aborted = false;
@@ -196,7 +196,7 @@ pub(super) fn project_tail(
     detail: &Detail,
     script_diffs: bool,
     flatten: bool,
-    tiles: bool,
+    layout: crate::style::Rows,
     lead: bool,
 ) {
     let base = out.len();
@@ -210,7 +210,7 @@ pub(super) fn project_tail(
         detail,
         script_diffs,
         flatten,
-        tiles,
+        layout,
         lead,
     );
     relocate_rows(&mut out[base..], start, from, blocks, false);
@@ -342,7 +342,7 @@ pub fn turn_rows(
         detail,
         script_diffs,
         flatten_cm,
-        tiles,
+        crate::style::Rows { tiles, compact: false },
         true,
     );
 }
@@ -358,7 +358,7 @@ pub(super) fn phase_rows(
     detail: &Detail,
     script_diffs: bool,
     flatten_cm: bool,
-    tiles: bool,
+    layout: crate::style::Rows,
     lead: bool,
 ) {
     let live = phase == turns::Phase::Live;
@@ -474,7 +474,7 @@ pub(super) fn phase_rows(
             pt,
             detail: Box::new(TurnRow {
                 block: i as u32,
-                edges: rhythm::block_edges(&b, tiles),
+                edges: rhythm::block_edges_in(&b, layout),
                 kind,
                 live: block_live,
                 has_mcp_app: match &b {

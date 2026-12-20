@@ -10,7 +10,10 @@ use super::ComposerHost;
 
 const UNDO_ID: &str = "composer-undo";
 const REDO_ID: &str = "composer-redo";
-#[cfg(not(target_arch = "wasm32"))]
+// UIKit's native edit menu recognizes Paste by Rune's standard action ID.
+#[cfg(target_os = "ios")]
+const PASTE_ID: &str = "paste";
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 const PASTE_ID: &str = "composer-paste";
 const PASTE_PLAIN_ID: &str = "composer-paste-plain";
 
@@ -37,6 +40,11 @@ fn paste_plain_shortcut() -> Option<Shortcut> {
 /// suggestions, Rune's Cut/Copy/Paste selection-aware enablement, and Spellcheck entries.
 #[inline]
 pub(super) fn build<S: ComposerHost>(s: &mut S, _ctx: &FieldMenuContext, base: PopupMenu) -> PopupMenu {
+    // UIKit's native edit bar already offers Cut / Copy / Paste / Select All; adding desktop-only
+    // entries would build a popup plan that conflicts with the native UIEditMenuInteraction bar.
+    if cfg!(target_os = "ios") {
+        return base;
+    }
     let edit = s.composer_edit();
     let (undo_len, redo_len) = edit.history_len();
     build_menu(base, undo_len > 0 || edit.preedit().is_some(), redo_len > 0, !edit.text.is_empty())
