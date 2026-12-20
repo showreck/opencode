@@ -38,6 +38,10 @@ pub struct MessageFooterInfo<'a> {
     pub cache_write_tokens: u64,
     pub cost: f64,
     pub steps: u32,
+    /// Total time the turn's assistant steps worked, in milliseconds.
+    pub worked_ms: u64,
+    /// Unix epoch milliseconds when the turn's final assistant step completed (or started).
+    pub completed_ms: i64,
     pub completed: bool,
 }
 
@@ -57,6 +61,8 @@ impl std::hash::Hash for MessageFooterInfo<'_> {
             ],
             self.cost.to_bits(),
             self.steps,
+            self.worked_ms,
+            self.completed_ms,
             self.completed,
         )
             .hash(state);
@@ -87,6 +93,8 @@ pub(super) fn turn_footer_info<'a>(t: &'a Transcript, idx: usize, completed: boo
     let mut cache_write_tokens = 0u64;
     let mut cost = 0.0f64;
     let mut steps = 0u32;
+    let mut worked_ms = 0u64;
+    let mut completed_ms = 0i64;
     for msg in t.messages.get(from..end).into_iter().flatten() {
         if let Message::Assistant(a) = msg {
             if message_id.is_none() {
@@ -94,6 +102,15 @@ pub(super) fn turn_footer_info<'a>(t: &'a Transcript, idx: usize, completed: boo
             }
             steps = steps.saturating_add(1);
             cost += a.cost;
+            // A step's completed time is its start plus the time it worked, so the difference
+            // recovers that step's worked duration.
+            if a.created > 0 && let Some(done) = a.completed.get() {
+                worked_ms = worked_ms.saturating_add(done.saturating_sub(a.created).max(0) as u64);
+            }
+            let at = a.completed.get().unwrap_or(a.created);
+            if at > 0 {
+                completed_ms = at;
+            }
             if let Some(tok) = a.tokens() {
                 input_tokens = input_tokens.saturating_add(tok.input);
                 output_tokens = output_tokens.saturating_add(tok.output);
@@ -123,6 +140,8 @@ pub(super) fn turn_footer_info<'a>(t: &'a Transcript, idx: usize, completed: boo
         cache_write_tokens,
         cost,
         steps,
+        worked_ms,
+        completed_ms,
         completed,
     })
 }
@@ -268,6 +287,7 @@ struct FooterArgs<'a> {
     shown: bool,
     tracks: Option<&'a Fades>,
     mask: Option<[bool; 3]>,
+    plugin_footer: Vec<El>,
     y: f32,
 }
 
@@ -337,7 +357,7 @@ mod ops {
         }
         fn sources_of(&self, t: &Transcript, index: usize) -> Option<Chip> { sources_of(self, t, index) }
         fn settled_footer(&self, p: &Pal, t: &Transcript, a: FooterArgs<'_>) -> El {
-            settled::footer(self, p, t, a.reply, a.sources, a.interrupted, a.shown, true, a.tracks, a.mask, a.y)
+            settled::footer(self, p, t, a.reply, a.sources, a.interrupted, a.shown, true, a.tracks, a.mask, a.plugin_footer, a.y)
         }
         fn message_footer_version(&self) -> u64 { <S as TimelineHost>::message_footer_version(self) }
         fn message_footer(&self, p: &Pal, info: &MessageFooterInfo<'_>) -> Vec<El> {
@@ -438,7 +458,7 @@ fn turn_tail_inner(
     let fades = state.mask.map(|_| &s.working_state().fades);
     let landing = fades.is_some_and(|f| row_key.strip_prefix("tail-").is_some_and(|turn| f.launched(turn)));
     let tail_fold = if !state.thought_row && landing && reply.is_none()
-        && (detail.prompt_lead != super::rhythm::PromptLead::None || detail.tail >= super::rhythm::L - crate::working::LANE_TEXT_TOP - 0.5)
+        && (detail.prompt_lead != super::rhythm::PromptLead::None || detail.tail >= crate::style::Rows::current().large() - crate::working::LANE_TEXT_TOP - 0.5)
         && s.smooth_timeline() && !s.reduced_motion()
     {
         TailFold::Landing
@@ -484,17 +504,19 @@ fn turn_tail_inner(
     // fade; `drawn` still keeps `status_pair` mounted until the fade settles.
     let lane_h = if reply.is_none() && !interrupted && (!drawn || state.thought_row) && hint_absent { 0.0 } else { height };
     let copy_id = t.messages[reply.unwrap_or(anchor)].id();
+    // A reply-less live turn owns only its status, never an orphan action below Working.
+    let plugin_footer = if !live && s.message_footer_version() != 0 {
+        turn_footer_info(t, reply.unwrap_or(anchor), true).map_or_else(Vec::new, |info| s.message_footer(p, &info))
+    } else { Vec::new() };
+    let (inline_footer, stacked_footer) = if reply.is_some() { (plugin_footer, Vec::new()) } else { (Vec::new(), plugin_footer) };
     let footer = s.settled_footer(p, t, FooterArgs {
-        reply, sources: sources.as_ref(), interrupted, shown: state.copy, tracks, mask: state.mask, y,
+        reply, sources: sources.as_ref(), interrupted, shown: state.copy, tracks, mask: state.mask, plugin_footer: inline_footer, y,
     });
     let lane = el().w_full().h(lane_h).frame_motion(INSTANT).opacity_motion(INSTANT)
         .hover_group_shared(settled_hover(copy_id)).hover_group_focus()
         .child(status).child(footer);
-    let plugin_footer = if s.message_footer_version() != 0 {
-        turn_footer_info(t, reply.unwrap_or(anchor), !live).map_or_else(Vec::new, |info| s.message_footer(p, &info))
-    } else { Vec::new() };
     let media = reply.filter(|_| state.copy && !interrupted).and_then(|i| s.render_turn_media(p, t, i));
-    (wrap_tail(lane, media, plugin_footer), tail_fold)
+    (wrap_tail(lane, media, stacked_footer), tail_fold)
 }
 
 /// A wordless interruption replaces the status on its centre line, including

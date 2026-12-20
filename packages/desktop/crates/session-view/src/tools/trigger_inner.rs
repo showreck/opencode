@@ -199,9 +199,10 @@ pub(super) fn finish_trigger_actions(
     button: El,
     slots: [Option<El>; 3],
     decorated: bool,
+    height: f32,
 ) -> (El, bool) {
     let actions: Vec<El> = slots.into_iter().flatten().collect();
-    super::chrome::finish_trigger_line(button, actions, decorated)
+    super::chrome::finish_trigger_line(button, actions, decorated, height)
 }
 
 #[inline(never)]

@@ -9,7 +9,7 @@ use rune::{El, col, el, row};
 use super::super::blocks::with_key;
 use super::super::plan::GroupPlan;
 use super::super::{Step, file_like};
-use super::{GROUP_GAP, HEADER_PAD, STEP_INSET, TRIGGER_INSET, is_work};
+use super::{Rows, STEP_INSET, is_work};
 use crate::disclosure::{Disclosure, Disclosures};
 use crate::focus::FocusExt;
 use crate::palette::Pal;
@@ -20,7 +20,7 @@ pub(super) fn is_shutting_in(expanded: &Disclosures, key: &str) -> bool {
 }
 
 #[inline(never)]
-pub(super) fn group_trigger_face(p: &Pal, words_text: String, open: bool, animate: bool) -> El {
+pub(super) fn group_trigger_face(p: &Pal, words_text: String, open: bool, animate: bool, rows: Rows) -> El {
     // Keep the trigger bounded by the timeline width so long multi-tool group labels truncate
     // instead of overflowing (`packages/session-ui/src/components/message-part.css:1431-1434`, `opencode#66821`).
     let mut trigger = row()
@@ -30,8 +30,8 @@ pub(super) fn group_trigger_face(p: &Pal, words_text: String, open: bool, animat
         .expanded(open)
         .w_full()
         .min_w(0.0)
-        .h(28.0)
-        .gap(4.0)
+        .h(rows.height())
+        .gap(if rows.compact { 6.0 } else { 4.0 })
         .center_y()
         // Keep the sticky `bg_base` backing square so scrolled diff borders and the 2 pt rail
         // cannot peek through rounded corners above `"pad"`, while keeping the concentric focus ring.
@@ -56,20 +56,21 @@ pub(super) fn apply_open_trigger_chrome(
     sticky: f32,
     files: bool,
     open_thought: bool,
+    rows: Rows,
 ) -> El {
     let trigger = trigger.fill(p.bg_base).sticky_top(sticky);
     if files || open_thought {
         // A solid strip under the label, which a stuck file or thought header meets; the soft
         // edge would wash over that header. Without files, stop at a nested thought trigger's
-        // top edge (`TRIGGER_INSET` higher than a bordered card) so its focus ring clears.
+        // top edge so its focus ring clears.
         let pad_h = if files {
-            HEADER_PAD
+            rows.header_pad()
         } else {
-            (HEADER_PAD - TRIGGER_INSET).max(0.0)
+            rows.step_gap(rows.inset(), rows.inset())
         };
         trigger.child(
             el().key("pad")
-                .pin(Some(0.0), Some(28.0), Some(0.0), None)
+                .pin(Some(0.0), Some(rows.height()), Some(0.0), None)
                 .h(pad_h)
                 .fill(p.bg_base),
         )
@@ -86,12 +87,12 @@ pub(super) fn apply_open_trigger_chrome(
 }
 
 #[inline(never)]
-pub(super) fn finish_group_trigger(p: &Pal, trigger: El, words: El, open: bool) -> El {
+pub(super) fn finish_group_trigger(p: &Pal, trigger: El, words: El, open: bool, rows: Rows) -> El {
     // The arrow shows while the pointer is over the label, and always while open.
     let a = el()
         .key("arrow")
         .w(16.0)
-        .h(24.0)
+        .h(rows.height().min(24.0))
         .ml(2.0)
         .center()
         .child(arrow(p, open));
@@ -137,10 +138,11 @@ pub(super) fn compute_group_tail_window(
     let settling_tail = settling_end.is_some();
     let end = settling_end.map_or(stop, |e| e.min(len));
     let edges = &plan.edges[skip..end];
-    let first_head = edges.first().map_or(TRIGGER_INSET, |&(h, _)| h);
-    let last_foot = edges.last().map_or(TRIGGER_INSET, |&(_, f)| f);
-    let top_gap = (GROUP_GAP - TRIGGER_INSET - first_head).max(0.0);
-    let pb = (TRIGGER_INSET - last_foot).max(0.0);
+    let inset = plan.layout.inset();
+    let first_head = edges.first().map_or(inset, |&(h, _)| h);
+    let last_foot = edges.last().map_or(inset, |&(_, f)| f);
+    let top_gap = step_gap(plan, skip, inset, first_head, true);
+    let pb = (inset - last_foot).max(0.0);
     let rail_top = top_gap + first_head;
     let rail_bottom = pb + last_foot;
     GroupTailWindow {
@@ -160,6 +162,7 @@ pub(super) fn compute_group_tail_window(
 pub(super) fn hash_group_rows_version(
     key: &str,
     keys: &[String],
+    compact: bool,
     flat: bool,
     flatten: bool,
     media_ver: Option<u64>,
@@ -171,6 +174,7 @@ pub(super) fn hash_group_rows_version(
     (
         key,
         keys,
+        compact,
         flat,
         flatten,
         media_ver,
@@ -229,8 +233,17 @@ pub(super) fn planned_step_gap(items: &GroupPlan, skip: usize, j: usize) -> f32 
         0.0
     } else {
         let index = skip + j;
-        (GROUP_GAP - items.edges[index - 1].1 - items.edges[index].0).max(0.0)
+        step_gap(items, index, items.edges[index - 1].1, items.edges[index].0, false)
     }
+}
+
+fn step_gap(plan: &GroupPlan, index: usize, foot: f32, head: f32, first: bool) -> f32 {
+    // `item_key` gives commentary its own prefix; the virtual window may start mid-group.
+    let prose = |i: usize| plan.keys.get(i).is_some_and(|k| k.starts_with("text-"));
+    if plan.layout.compact && (prose(index) || (!first && prose(index - 1))) {
+        return (plan.layout.medium() - foot - head).max(0.0).round();
+    }
+    plan.layout.step_gap(foot, head)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -258,7 +271,7 @@ pub(super) fn build_planned_step_in_transcript(
     let cx = crate::tools::Ctx {
         session,
         live,
-        sticky: top + 28.0 + HEADER_PAD,
+        sticky: top + items.layout.height() + items.layout.header_pad(),
     };
     let step_fade = if matches!(steps.first(), Some(Step::Text { .. })) {
         let text_live = live
@@ -532,18 +545,36 @@ pub(super) fn build_virtual_group_row(
     group_step_row_wrap((a.knobs)(), gap, built, closing, placeholder, (a.reduced_motion)())
 }
 
+/// The compact rows' icon for a group heading: `(name, failed)`.
+fn compact_icon(heading: &super::super::plan::Heading) -> (&str, bool) {
+    match heading {
+        super::super::plan::Heading::Activity { activity, script_failed } => {
+            let name = match activity.cars.first().map(|car| car.id.as_str()) {
+                Some("edit") => "edit",
+                Some("run") => "shell",
+                Some("explore") => activity.main_clauses.first().map_or("search", |c| c.id.as_str()),
+                _ => "group",
+            };
+            (name, *script_failed)
+        }
+        _ => ("group", false),
+    }
+}
+
 #[inline(never)]
 pub(super) fn draw_group_inner(p: &Pal, a: DrawGroupArgs<'_>, h: &DrawGroupHooks<'_>) -> El {
     let DrawGroupArgs { session, key, heading, plan, turn, start_id, live, fade } = a;
     let open = (h.expanded)().contains(key);
     let shutting = !open && is_shutting_in((h.expanded)(), key);
     let animate = (live || (h.is_settling)()) && (h.smooth_timeline)() && !(h.reduced_motion)();
-    let trigger = (h.attach_trigger_press)(group_trigger_face(p, heading.text(), open, animate));
+    let rows = Rows::current();
+    let trigger = (h.attach_trigger_press)(group_trigger_face(p, heading.text(), open, animate, rows));
     let (trigger_anchor, trigger) = super::build_group_header(p, key, trigger, open, shutting, plan, &|hk, sticky, el| {
         let spring = (h.springing)().then(|| crate::disclosure::fold((h.knobs)()));
         (h.ends)().recall.marks(session).group_header(hk, sticky, el, p.bg_base, spring)
     });
-    let trigger = finish_group_trigger(p, trigger, (h.build_words)(), open);
+    let trigger = trigger.children(rows.icon(p, compact_icon(heading).0, compact_icon(heading).1));
+    let trigger = finish_group_trigger(p, trigger, (h.build_words)(), open, rows);
     let mut c = super::wrap_group_root(trigger_anchor, trigger);
     if let Some(plan) = plan.filter(|_| open || shutting) {
         let top = crate::style::sticky_top();

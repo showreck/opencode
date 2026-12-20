@@ -49,6 +49,8 @@ use rune::{TextEdit, Tracked};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 
+/// Ghost toolbar button for host-built composer chips beside the pickers.
+pub use chrome::ghost_with;
 pub use choices::{Choice, CommitTarget, DRAFT, SelectedEvent, SelectedKind, Selection, Selections};
 pub use effort::Effort;
 pub use flyout::EffortFlyout;

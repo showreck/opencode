@@ -37,7 +37,7 @@ const TAIL_FEATHER: f32 = 16.0;
 /// edited filename in a narrow split column) exceeds the trigger width (`1.5 em` at 13 pt `UI`).
 const OVERFLOW_FADE: f32 = 19.5;
 fn fit_track<'a, S: TimelineHost>(s: &S, session: &str, a: &'a activity::Activity, reserved: f32) -> TrackFit<'a> {
-    let inset = TRIGGER_CHEVRON_W + reserved;
+    let inset = TRIGGER_CHEVRON_W + reserved + crate::style::Rows::of(s).icon_width();
     let upper = track_width_upper(a);
     if upper <= 0.5 || !crate::tools::column_below(s, session, upper + inset) {
         return TrackFit::Full;

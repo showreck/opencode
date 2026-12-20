@@ -17,17 +17,17 @@ pub const HOVER_FADE: Anim = Anim::INSTANT;
 pub const UI: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 pub const UI_MED: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
 pub const UI_SMALL: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
-pub const MD: TextStyle = TextStyle::new(14.0, 440.0).lh(22.4);
+pub const MD: TextStyle = TextStyle::new(14.0, 430.0).lh(21.5);
 pub const BUBBLE: TextStyle = TextStyle::new(14.0, 440.0).lh(21.0);
 pub const H1: TextStyle = TextStyle::new(17.0, 600.0).lh(24.0);
 pub const H2: TextStyle = TextStyle::new(15.0, 600.0).lh(24.0);
 pub const H3: TextStyle = TextStyle::new(13.0, 600.0).lh(20.0);
 // Reply headings (`markdown.css`): line-height 150%; h4 to h6 share one, in the muted colour.
 pub const MD_H: [TextStyle; 4] = [
-    TextStyle::new(17.0, 600.0).lh(25.5),
-    TextStyle::new(15.0, 600.0).lh(22.5),
-    TextStyle::new(14.0, 670.0).lh(21.0),
-    TextStyle::new(14.0, 530.0).lh(21.0),
+    TextStyle::new(20.0, 700.0).lh(27.0),
+    TextStyle::new(17.5, 680.0).lh(24.0),
+    TextStyle::new(15.5, 660.0).lh(21.5),
+    TextStyle::new(14.5, 620.0).lh(20.5),
 ];
 
 fn readable_weight(dark: bool) -> f32 {
@@ -38,8 +38,17 @@ fn readable_weight(dark: bool) -> f32 {
     }
 }
 
+/// Phones run tighter prose than Desktop's 14 pt: iOS and touch-driven layouts.
+fn touch_typography() -> bool { cfg!(target_os = "ios") || touch_controls() }
+
 /// Prose body font for the current readability mode.
 pub fn md_font(dark: bool) -> TextStyle {
+    if touch_typography() {
+        if !crate::readability::active() {
+            return TextStyle::new(13.0, 430.0).lh(19.0);
+        }
+        return TextStyle::new(13.25, readable_weight(dark)).lh(19.5).tracking(0.07).features("'cv05' 1");
+    }
     if !crate::readability::active() {
         return MD;
     }
@@ -55,14 +64,25 @@ fn heading_scale(specs: [(f32, f32, f32); 4], readable: bool) -> [TextStyle; 4] 
 
 /// Monotonic reply heading scale for the current readability mode.
 pub fn md_headings() -> [TextStyle; 4] {
+    if touch_typography() {
+        return heading_scale(
+            [(17.0, 700.0, 22.5), (15.5, 680.0, 21.0), (14.25, 660.0, 19.5), (13.5, 620.0, 19.0)],
+            crate::readability::active(),
+        );
+    }
     if !crate::readability::active() {
         return MD_H;
     }
-    heading_scale([(18.0, 630.0, 25.2), (16.0, 610.0, 23.2), (14.5, 600.0, 21.8), (14.5, 550.0, 21.8)], true)
+    heading_scale([(20.5, 700.0, 27.5), (18.0, 680.0, 24.5), (16.0, 660.0, 22.0), (15.0, 620.0, 21.0)], true)
 }
 
 /// User prompt bubble font for the current readability mode.
 pub fn bubble_font(dark: bool) -> TextStyle {
+    if touch_typography() {
+        let readable = crate::readability::active();
+        let style = TextStyle::new(13.5, if readable { readable_weight(dark) } else { 430.0 }).lh(19.5);
+        return if readable { style.tracking(0.05).features("'cv05' 1") } else { style };
+    }
     if !crate::readability::active() {
         return BUBBLE;
     }
@@ -308,13 +328,11 @@ pub fn set_sticky_top(top: f32) { STICKY_TOP.set(top); }
 /// timeline (`--sticky-accordion-top: var(--session-header-height, 48px)`), else at the top.
 pub fn sticky_top() -> f32 { STICKY_TOP.get() }
 
-/// A text field (`rune::text_input`), as `base.css`'s touch rule has every field: on a phone it
-/// types at 16 (iOS zooms to a smaller one) while its placeholder keeps the design's size.
+/// A text field (`rune::text_input`) at the design's own size on every device: Rune's native
+/// editor never zooms on focus the way iOS Safari does, so a phone keeps the 13.5 pt prompt that
+/// matches the chat bubbles instead of `base.css`'s 16 pt touch override.
 pub fn field(edit: &rune::TextEdit, style: TextStyle) -> El {
-    if !touch_controls() {
-        return rune::text_input(edit, style);
-    }
-    rune::text_input(edit, TextStyle { size: 16.0, ..style }).placeholder_font(style)
+    rune::text_input(edit, style)
 }
 
 /// CSS hover-reveal: always visible when the primary pointer cannot hover.
@@ -481,7 +499,13 @@ fn hit_bg(p: &Pal) -> Color {
 pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
     let k = &crate::palette::kit(p);
     let readable = p.readable;
+    let touch = touch_typography();
     let [h1, h2, h3, h4] = md_headings();
+    let heading_margins = if touch { [(12.0, 4.0), (10.0, 3.0), (8.0, 3.0), (8.0, 2.5)] } else { [(16.0, 6.0), (14.0, 5.0), (12.0, 4.0), (10.0, 4.0)] };
+    let paragraph_margin = if touch { (0.0, 6.0) } else { (0.0, 8.0) };
+    let list = if touch { (16.0, 2.5) } else { (20.0, 3.5) };
+    let list_nested = if touch { (14.0, 16.0) } else { (16.0, 18.0) };
+    let inline_code = if touch { (0.85, 2.5) } else { (0.88, 3.0) };
     let md = MarkdownStyle::from_kit(k)
         .text(color)
         .muted(p.muted)
@@ -489,8 +513,8 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         .link_underline(Color::TRANSPARENT)
         .link_hover(p.accent_hover)
         .inline_code_bg(p.inline_code_bg)
-        .inline_code_font(if readable { 0.92 } else { 1.0 }, if readable { 400.0 } else { 530.0 })
-        .inline_code_pad(if readable { 3.5 } else { 4.0 })
+        .inline_code_font(inline_code.0, 500.0)
+        .inline_code_pad(inline_code.1)
         .code_block(p.code_bg, p.border)
         // Kit's default code margins are Desktop's: 12 over a block, 24 under it, so two blocks in a
         // row stand 24 apart (`markdown.css:486-488`, `pre { margin: 12px 0 24px }`).
@@ -506,11 +530,17 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         .rule(p.border_muted)
         .rule_margin(20.0, 20.0)
         .body_font(md_font(p.dark))
+        .strong_weight(650.0)
         .heading_font(1, h1)
         .heading_font(2, h2)
         .heading_font(3, h3)
-        .heading_font(4, h4);
-    let md = apply_task_checkbox(md.list(32.0, 8.0).list_markers_outside(true).list_nested_indent(16.0, 28.0), p, 12.0)
+        .heading_font(4, h4)
+        .heading_margin(1, heading_margins[0].0, heading_margins[0].1)
+        .heading_margin(2, heading_margins[1].0, heading_margins[1].1)
+        .heading_margin(3, heading_margins[2].0, heading_margins[2].1)
+        .heading_margin(4, heading_margins[3].0, heading_margins[3].1)
+        .paragraph_margin(paragraph_margin.0, paragraph_margin.1);
+    let md = apply_task_checkbox(md.list(list.0, list.1).list_markers_outside(true).list_nested_indent(list_nested.0, list_nested.1), p, 12.0)
         // Wide tables and code scroll sideways (`overflow: auto`) under `scrollbar.css`'s 4 pt
         // transparent-track overlay thumb. Unwrapped code that runs past the card also fades over
         // its last 12 pt (the card's right padding) instead of cutting a glyph at the border, so
@@ -529,8 +559,7 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         .diagram_min_scale(DIAGRAM_MIN_SCALE)
         .syntax_theme(p.syntax.syntax(rune_kit::syntax::SyntaxTheme::from_kit(k), p.diff_add, p.diff_del));
     if readable {
-        md.strong_weight(600.0)
-            .prose_width(width.min(560.0))
+        md.prose_width(width.min(560.0))
             .table_font(TextStyle::new(13.5, readable_weight(p.dark)).lh(20.5).tracking(0.03).features("'cv05' 1"))
     } else {
         md

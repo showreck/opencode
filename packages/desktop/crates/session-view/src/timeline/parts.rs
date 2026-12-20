@@ -181,7 +181,8 @@ fn build_plain_bubble_words(
 /// sits 4 apart with the trailing corners tightened where they meet (`above`, `below`).
 ///
 /// Hovering a delivered prompt shows the run's actions and send time under its last bubble.
-/// Right-clicking a bubble opens that prompt's own menu.
+/// Right-clicking a bubble opens that prompt's own menu. Another human's prompt (multiplayer
+/// hosts, [`crate::social`]) sits on the leading wall in their tint under `[avatar] Name`.
 ///
 /// A pending steer draws on `layer-01`. The shared footer owns the final steer's status,
 /// so the caption never rides its bubble's flight in from the composer.
@@ -263,6 +264,9 @@ mod ops {
 
     pub(super) trait BubbleOps: 'static {
         fn user_menu_open_on(&self, id: &str) -> bool;
+        fn message_author(&self, id: &str) -> Option<crate::social::Author>;
+        fn reaction_pills(&self, p: &Pal, session: &str, id: &str, left: bool) -> Option<El>;
+        fn react_picker(&self, p: &Pal, at: (&str, &str), actions: Option<El>) -> Option<El>;
         fn inline_quotes(&self) -> bool;
         fn resolve_fold_scan(&self, session: &str, fold: Fold, body: &str, scan: UserMarkdownScan) -> Fold;
         fn resolve_fold(&self, session: &str, fold: Fold, shown: &str) -> Fold;
@@ -296,7 +300,14 @@ mod ops {
     }
 
     impl<S: TimelineHost> BubbleOps for S {
-        fn user_menu_open_on(&self, id: &str) -> bool { <S as TimelineHost>::user_menu_open_on(self, id) }
+        fn user_menu_open_on(&self, id: &str) -> bool { crate::social::menu_open(self, id) }
+        fn message_author(&self, id: &str) -> Option<crate::social::Author> { <S as TimelineHost>::message_author(self, id) }
+        fn reaction_pills(&self, p: &Pal, session: &str, id: &str, left: bool) -> Option<El> {
+            crate::social::pills(self, p, (session, id), left)
+        }
+        fn react_picker(&self, p: &Pal, at: (&str, &str), actions: Option<El>) -> Option<El> {
+            crate::social::with_picker(self, p, at, actions)
+        }
         fn inline_quotes(&self) -> bool { <S as TimelineHost>::inline_quotes(self) }
         fn resolve_fold_scan(&self, session: &str, fold: Fold, body: &str, scan: UserMarkdownScan) -> Fold { resolve_fold_scan(self, session, fold, body, scan) }
         fn resolve_fold(&self, session: &str, fold: Fold, shown: &str) -> Fold { resolve_fold(self, session, fold, shown) }
@@ -355,9 +366,11 @@ fn user_bubble_inner(s: &dyn ops::BubbleOps, p: &Pal, a: UserBubbleArgs<'_>) -> 
     let UserBubbleArgs { session, id, body, place, glow, position, quotes } = a;
     let pending = position != PromptPosition::Delivered;
     let Place { above, below, top: over, fold } = place;
+    let author = (!pending).then(|| s.message_author(id)).flatten();
+    let colors = author.as_ref().map(|a| crate::social::tint(p.dark, a.tint));
     let open = s.user_menu_open_on(id);
-    let chrome = ui::user_bubble_shell(p, pending, above, below, glow);
-    let ink = if pending { p.muted } else { p.text };
+    let chrome = ui::user_bubble_shell(p, pending, above, below, glow, colors.map(|c| c[1]));
+    let ink = colors.map_or(if pending { p.muted } else { p.text }, |c| c[2]);
     let inline = quotes.is_some() && s.inline_quotes();
     let has_body = !body.trim().is_empty();
     let quotes_beside = !inline && quotes.is_some() && has_body;
@@ -405,23 +418,29 @@ fn user_bubble_inner(s: &dyn ops::BubbleOps, p: &Pal, a: UserBubbleArgs<'_>) -> 
         chrome.bubble,
         words,
         quotes,
-        ui::BubbleFinish { session, id, surface: chrome.surface, pending, rtl, inline, has_body, folded, moving_fold },
+        ui::BubbleFinish {
+            session, id, surface: chrome.surface, pending, rtl, inline, has_body, folded, moving_fold,
+            left: author.is_some(),
+            pills: (!pending).then(|| s.reaction_pills(p, session, id, author.is_some())).flatten(),
+        },
     );
     let face = s.on_message(face, session, id);
     let status = if position == PromptPosition::PendingTail { None } else { s.user_status(p, id) };
     let definite_width = scan.is_active() && scan.has_block();
+    let header = author.as_ref().map(|a| crate::social::header(p, a));
     if pending {
-        return ui::wrap_bubble_row(face, status, None, over, moving_fold, definite_width);
+        return ui::wrap_bubble_row(face, status, None, over, moving_fold, definite_width, header);
     }
     let assistive = s.assistive();
     let (hover, compact, turn) = s.prompt_run_info(session, id, assistive);
     let face = face.hover_group_shared(hover.clone());
     let footer = (!below).then(|| {
         let copy = has_body.then(|| s.copy_prompt_button(p, id, body, turn));
-        let actions = s.user_actions(p, session, id);
-        ui::prompt_footer(p, copy, actions, sent_label(id, s.now_minute_ms()), hover, open, compact)
+        let actions = s.react_picker(p, (session, id), s.user_actions(p, session, id));
+        let sent = sent_label(id, s.now_minute_ms());
+        ui::prompt_footer(p, (copy, actions, sent), hover, (open, compact, author.is_some()))
     });
-    ui::wrap_bubble_row(face, status, footer.flatten(), over, moving_fold, definite_width)
+    ui::wrap_bubble_row(face, status, footer.flatten(), over, moving_fold, definite_width, header)
 }
 
 /// The hover group a run of prompts shares with the footer under its last bubble (`end`), which
@@ -450,7 +469,7 @@ pub(super) fn footer_stamp<S: TimelineHost>(s: &S, t: &Transcript, id: &str) -> 
         prompt_run(t, id),
         crate::copied::is_copied(s, &copy_key(id)),
         s.user_actions_version(&t.session, id),
-        s.user_menu_open_on(id),
+        crate::social::menu_open(s, id),
     )
         .hash(&mut h);
     h.finish()

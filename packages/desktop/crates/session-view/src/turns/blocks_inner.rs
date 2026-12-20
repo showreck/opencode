@@ -9,13 +9,17 @@ use opencode_kit::model::{
 };
 use rune::{El, col};
 
-use super::super::view::{ROW_MIN_H, TRIGGER_INSET, is_work, work_notice_id};
+use super::super::view::{is_work, work_notice_id};
 use super::super::{Calls, Step, call, file_like, grouped_read, named_skill, script_change};
 use super::{SCRIPT_CHANGE_GAP, file_step_is_card, with_key};
 use crate::activity::{events, label as activity};
 use crate::disclosure::{Disclosure, Disclosures};
 use crate::style::ThoughtPart;
 use crate::tools::Call;
+use crate::style::Rows;
+
+/// A trigger's empty vertical overhang on each side of its 16 pt line ([`Rows::inset`]).
+fn inset() -> f32 { Rows::current().inset() }
 
 pub(in super::super) type ScriptChangeItem<'a> = (
     &'a str,
@@ -95,7 +99,7 @@ pub(in super::super) fn with_apps_in(
             row = row.child(app);
         }
     }
-    if added { row.pb(TRIGGER_INSET) } else { row }
+    if added { row.pb(inset()) } else { row }
 }
 
 /// Whether disclosure `key` is open (matching [`crate::disclosure::is_open`]) without touching `<S>`.
@@ -123,12 +127,12 @@ pub(super) fn thought_row_wrap(inner: El, pt: f32) -> El {
 
 #[inline(never)]
 pub(super) fn calls_row_wrap(inner: El, foot: f32, pt: f32) -> El {
-    inner.pt(pt).pb((TRIGGER_INSET - foot).max(0.0))
+    inner.pt(pt).pb((inset() - foot).max(0.0))
 }
 
 #[inline(never)]
 fn events_hint(list: &[events::Event]) -> f32 {
-    list.iter().filter(|e| e.title.is_some()).count() as f32 * ROW_MIN_H
+    list.iter().filter(|e| e.title.is_some()).count() as f32 * Rows::current().stride()
 }
 
 #[inline(never)]
@@ -204,19 +208,19 @@ pub(in super::super) fn step_foot_in(
     shows_body: &dyn Fn(&str, &Call<'_>) -> bool,
 ) -> f32 {
     let Some(first) = steps.first() else {
-        return TRIGGER_INSET;
+        return inset();
     };
     match first {
-        st if is_work(st) => TRIGGER_INSET,
-        Step::Thought { .. } => TRIGGER_INSET,
+        st if is_work(st) => inset(),
+        Step::Thought { .. } => inset(),
         Step::Notice(_) => 0.0,
         Step::Text { body } => crate::timeline::rhythm::prose_bottom_trim_prose(body),
-        st if grouped_read(st) || named_skill(st) => TRIGGER_INSET,
+        st if grouped_read(st) || named_skill(st) => inset(),
         _ if file_like(first) => {
             if file_run_foot_is_flush_in(steps, has_output, contains_output) {
                 0.0
             } else {
-                TRIGGER_INSET
+                inset()
             }
         }
         st if st.tool_ref().is_some() => {
@@ -224,17 +228,17 @@ pub(in super::super) fn step_foot_in(
             if call(st).is_some_and(|c| shows_body(id, &c)) {
                 0.0
             } else {
-                TRIGGER_INSET
+                inset()
             }
         }
         Step::Change { .. } => {
             if file_run_foot_is_flush_in(steps, has_output, contains_output) {
                 0.0
             } else {
-                TRIGGER_INSET
+                inset()
             }
         }
-        _ => TRIGGER_INSET,
+        _ => inset(),
     }
 }
 
@@ -280,11 +284,10 @@ pub(in super::super) fn step_item_in(
             let outer = col().key(hold.as_str()).w_full();
             outer.child((hooks.work)(&evs, key, hold))
         }
-        // A 28 pt thought trigger has `TRIGGER_INSET` (6 pt) top overhang above its 16 pt line, so
-        // subtracting it aligns the stuck trigger with its resting spot `GROUP_GAP` under the group
+        // Subtract the thought trigger's top inset to align its stuck and resting spots under the group
         // header with zero jump. Inside an open group, the nested row's key is its own `r-*` key.
         Step::Thought { msg, index, .. } => with_key(format_args!("r-{msg}-{index}"), |rkey| {
-            (hooks.thought)(rkey, (sticky - TRIGGER_INSET).max(0.0))
+            (hooks.thought)(rkey, (sticky - Rows::current().sticky_trim()).max(0.0))
         }),
         // No vertical padding on grouped notices (`timeline-next/row.tsx:1066`, `opencode#67760`).
         Step::Notice(n) => prefixed_full_col("notice-", n.id.as_str(), (hooks.notice)(n)),
@@ -374,17 +377,17 @@ pub(super) fn calls_foot_in(
     shows_body: &dyn Fn(&Call<'_>) -> bool,
 ) -> f32 {
     match kind {
-        Calls::Reads => TRIGGER_INSET,
+        Calls::Reads => inset(),
         Calls::Files => {
             if file_run_foot_is_flush_in(steps, has_output, contains_output) {
                 0.0
             } else {
-                TRIGGER_INSET
+                inset()
             }
         }
         Calls::One => {
             let Some(first) = steps.first() else {
-                return TRIGGER_INSET;
+                return inset();
             };
             let has_images = first.tool_ref().is_some_and(|t| !t.files.is_empty());
             if has_images
@@ -397,7 +400,7 @@ pub(super) fn calls_foot_in(
             if call(first).is_some_and(|c| shows_body(&c)) {
                 0.0
             } else {
-                TRIGGER_INSET
+                inset()
             }
         }
     }

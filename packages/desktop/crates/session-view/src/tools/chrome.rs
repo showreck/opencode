@@ -165,11 +165,12 @@ pub(super) fn trigger_button_face(
     d: Display,
     t: Trigger,
     title_el: El,
-    flags: [bool; 2],
+    (toggles, springing, rows): (bool, bool, crate::style::Rows),
 ) -> TriggerButtonBuilt {
-    let [toggles, springing] = flags;
+    let failed = *c.status == ToolStatus::Error;
+    let ink = rows.ink(p, failed);
     let id = format!("tool-{}", c.id);
-    let gap = if t.compact { 6.0 } else { 8.0 };
+    let gap = if rows.compact || t.compact { 6.0 } else { 8.0 };
     // A row reads like a group's label (`timeline-next.css`, rows in an opened group): the tool
     // muted, what it worked on bright, counts muted, all at one weight.
     let mut words = row()
@@ -179,6 +180,7 @@ pub(super) fn trigger_button_face(
         .shrink()
         .min_w(0.0)
         .child_exit(rune::Transition::none())
+        .children(rows.icon(p, c.name, failed))
         .child(title_el);
     if t.console_command {
         words = words.child(
@@ -216,7 +218,7 @@ pub(super) fn trigger_button_face(
                 .key("subtitle")
                 .dir(dir)
                 .font(font)
-                .color(p.text)
+                .color(ink)
                 .truncate_fade(),
         )
         .shrink()
@@ -242,7 +244,7 @@ pub(super) fn trigger_button_face(
                 with_u64_key("arg-", k as u64, |arg_key| text(a).key(arg_key))
                     .dir(rune::Direction::Auto)
                     .font(UI.features("\"tnum\""))
-                    .color(p.text)
+                    .color(ink)
                     .truncate_fade(),
             )
             .shrink()
@@ -272,7 +274,7 @@ pub(super) fn trigger_button_face(
     }
     let mut button = row()
         .key(id)
-        .h(28.0)
+        .h(rows.height())
         .gap(if t.compact { 6.0 } else { 0.0 })
         .center_y()
         .shrink()
@@ -297,7 +299,7 @@ pub(super) fn trigger_button_face(
         let a = el()
             .key("arrow")
             .w(if t.compact { 16.0 } else { 24.0 })
-            .h(24.0)
+            .h(rows.height().min(24.0))
             .center()
             .frame_motion(INSTANT)
             .child(glyph);
@@ -334,8 +336,8 @@ pub(super) fn trigger_button_face(
 }
 
 #[inline(never)]
-pub(super) fn finish_trigger_line(button: El, actions: Vec<El>, decorated: bool) -> (El, bool) {
-    let line = row().key("line").w_full().h(28.0).gap(2.0).center_y();
+pub(super) fn finish_trigger_line(button: El, actions: Vec<El>, decorated: bool, height: f32) -> (El, bool) {
+    let line = row().key("line").w_full().h(height).gap(2.0).center_y();
     let decorated = decorated || !actions.is_empty();
     (super::action_line(line, button, actions), decorated)
 }

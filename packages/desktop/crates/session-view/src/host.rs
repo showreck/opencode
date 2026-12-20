@@ -68,9 +68,9 @@ pub trait TimelineHost: Sized + 'static {
     }
     /// Settings › Experimental › Timeline icon tiles: draw standalone subagents, background
     /// scripts, shells, and notices on unified 22 pt outline icon tiles.
-    fn timeline_tiles(&self) -> bool {
-        false
-    }
+    fn timeline_tiles(&self) -> bool { false }
+    /// Use short, muted, icon-prefixed activity rows and tighter timeline spacing.
+    fn compact_activity_rows(&self) -> bool { false }
 
     fn active_session_id(&self) -> Option<&str>;
     /// The outgoing timeline can stay on screen while the active session loads.
@@ -516,7 +516,19 @@ pub trait TimelineHost: Sized + 'static {
     /// Delivery status belongs below its own bubble, even inside a run of user messages.
     fn user_status(&self, _p: &palette::Pal, _id: &str) -> Option<El> { None }
     /// Included in the user-row memo key; a receipt can change without changing the message.
+    /// Multiplayer hosts also fold each prompt's author and reactions in.
     fn user_status_version(&self, _id: &str) -> u64 { 0 }
+    /// Another human wrote prompt `id`: it sits left in their tint under `[avatar] Name`.
+    /// `None` (the viewer's own or a single-player prompt) keeps the right-aligned bubble.
+    fn message_author(&self, _id: &str) -> Option<crate::social::Author> { None }
+    /// Synced emoji reactions under prompt `id` (`🚀 2`), in display order.
+    fn message_reactions(&self, _id: &str) -> Vec<crate::social::Reaction> { Vec::new() }
+    /// `@name` in a prompt is a person: their pill tint ([`crate::social::tint`]).
+    fn mention_tint(&self, _name: &str) -> Option<u8> { None }
+    /// The viewer may toggle reactions on prompt `id` (adds the quick-react bar).
+    fn can_react(&self, _id: &str) -> bool { false }
+    /// Toggles the viewer's `emoji` reaction on prompt `id`.
+    fn react(&mut self, _id: &str, _emoji: &str, _tx: &mut Tx) {}
 
     fn inbox_for(&self, _session: &str) -> Option<&Inbox> {
         None

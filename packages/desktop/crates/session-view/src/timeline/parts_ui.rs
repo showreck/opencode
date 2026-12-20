@@ -22,21 +22,24 @@ pub(super) fn user_bubble_shell(
     above: bool,
     below: bool,
     glow: f32,
+    other: Option<Color>,
 ) -> BubbleChrome {
     let (top, end) = (
         if above { 4.0 } else { 10.0 },
         if below { 4.0 } else { 10.0 },
     );
-    let fill = if pending { p.layer1 } else { p.layer2 };
+    // Another human's bubble sits on the leading wall, its tightened corners facing it.
+    let corners = if other.is_some() { [top, 10.0, 10.0, end] } else { [10.0, top, end, 10.0] };
+    let fill = other.unwrap_or(if pending { p.layer1 } else { p.layer2 });
     let mut bubble = col()
         .key("bubble")
         .px(12.0)
         .pt(8.0)
-        .corners([10.0, top, end, 10.0])
+        .corners(corners)
         .fill(fill)
-        .hover_group_focus();
         // The bubble stays in the timeline's direction, so its tightened corners always face the
         // timeline's outer wall; its lines read their own way inside it (`dir_by_paragraph`).
+        .hover_group_focus();
     if glow > 0.0 {
         // A quiet surface lift under the text, with no glow rim.
         let lift = p.lift;
@@ -45,7 +48,7 @@ pub(super) fn user_bubble_shell(
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h_full()
-                .corners([10.0, top, end, 10.0])
+                .corners(corners)
                 .fill(lift.alpha(0.1))
                 .opacity(glow)
                 .opacity_motion(INSTANT),
@@ -105,6 +108,9 @@ pub(super) struct BubbleFinish<'a> {
     pub(super) has_body: bool,
     pub(super) folded: bool,
     pub(super) moving_fold: bool,
+    pub(super) left: bool,
+    /// Reaction pills under the bubble (multiplayer hosts).
+    pub(super) pills: Option<El>,
 }
 
 #[inline(never)]
@@ -112,13 +118,14 @@ pub(super) fn build_bubble_face(
     mut bubble: El,
     words: El,
     quotes: Option<El>,
-    f: BubbleFinish<'_>,
+    mut f: BubbleFinish<'_>,
 ) -> El {
     let at_edge = |e: El| if f.moving_fold { e.ride_bottom(0.0) } else { e };
     if f.moving_fold {
         bubble = bubble.stretch_bottom().clip_y();
     }
-    match quotes {
+    let pills = f.pills.take();
+    let face = match quotes {
         Some(quotes) if f.inline => bubble
             .pb(8.0)
             .child(match_pending_el(quotes, f.pending, f.session, f.id, f.rtl)),
@@ -131,6 +138,11 @@ pub(super) fn build_bubble_face(
         Some(cards) => bubble.w(342.0).pb(12.0).child(words).child(cards),
         None if f.folded => bubble.child(words),
         None => bubble.pb(8.0).child(words),
+    };
+    // Reaction pills sit under the bubble on its own wall, outside its clip.
+    match pills {
+        Some(pills) => col().key("bubble-actions").child(face).child(pills),
+        None => face,
     }
 }
 
@@ -142,25 +154,24 @@ pub(super) fn wrap_bubble_row(
     over: f32,
     moving_fold: bool,
     definite_width: bool,
+    header: Option<El>,
 ) -> El {
+    // Another human's prompt (`header`, [`crate::social::header`]) sits on the leading wall.
+    let left = header.is_some();
     // A column sizes the bubble to its longest wrapped line instead of shrinking unwrapped text to
     // the width limit. Block-level Markdown uses a horizontal row so `rune-layout` resolves `face`
     // to a definite width before measuring its height, preventing underestimated bubble heights
     // when a list item or blockquote contains a wide `scroll_x()` code block or table.
     let bubble = if definite_width {
-        row()
-            .w_full()
-            .justify_end()
-            .child(face.max_w_frac(1.0).shrink())
+        let r = row().w_full();
+        let r = if left { r.justify_start() } else { r.justify_end() };
+        r.child(face.max_w_frac(1.0).shrink())
     } else {
         face.max_w_frac(1.0)
     };
-    let mut lane = col()
-        .w_frac(0.82)
-        .max_w(crate::style::bubble_max())
-        .self_end()
-        .items_end()
-        .child(bubble);
+    let lane = col().w_frac(0.82).max_w(crate::style::bubble_max());
+    let lane = if left { lane.self_start().items_start() } else { lane.self_end().items_end() };
+    let mut lane = lane.children(header).child(bubble);
     // Use the existing space before the reply. The footer must not size the bubble or its row.
     if let Some(footer) = footer.filter(|_| status.is_none() && !moving_fold) {
         lane = lane.child(footer);
@@ -188,12 +199,9 @@ pub(super) fn wrap_bubble_row(
 /// Share the hover target across the run and the space from the last bubble to the buttons.
 pub(super) fn prompt_footer(
     p: &Pal,
-    copy: Option<El>,
-    actions: Option<El>,
-    sent: Option<String>,
+    (copy, actions, sent): (Option<El>, Option<El>, Option<String>),
     hover: String,
-    open: bool,
-    compact: bool,
+    (open, compact, left): (bool, bool, bool),
 ) -> Option<El> {
     use super::super::rhythm;
     if copy.is_none() && actions.is_none() && sent.is_none() {
@@ -221,11 +229,12 @@ pub(super) fn prompt_footer(
         items.group_opacity(0.0, 1.0)
     };
     // Center the controls in the existing gap, clipping button fills at the next file card.
-    let room = if compact { rhythm::S } else { rhythm::L };
+    let room = if compact { rhythm::S } else { crate::style::Rows::current().large() };
+    let (start, end) = if left { (Some(0.0), None) } else { (None, Some(0.0)) };
     Some(
         row()
             .key("prompt-footer")
-            .pin(None, None, Some(0.0), Some(-room))
+            .pin(start, None, end, Some(-room))
             .h(room)
             .clip_y()
             .center_y()
