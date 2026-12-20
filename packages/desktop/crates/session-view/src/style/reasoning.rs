@@ -30,8 +30,6 @@ pub(crate) fn thought_font() -> TextStyle {
 
 /// Between the thoughts of one row (`timeline-next.css:40-45`: `gap: 12px`).
 const THOUGHT_RUN_GAP: f32 = 12.0;
-/// Empty vertical overhang on each side of a 16 pt line inside a 28 pt disclosure trigger.
-pub(crate) const TRIGGER_INSET: f32 = 6.0;
 
 /// One thought of a row of thoughts ([`reasoning`]): its words, and whether the model is still
 /// writing it.
@@ -206,6 +204,7 @@ struct ReasoningHeadArgs<'a> {
 #[inline(never)]
 fn reasoning_in_row_inner(s: &dyn ops::ReasoningOps, p: &Pal, a: ReasoningHeadArgs<'_>) -> El {
     let ReasoningHeadArgs { key, row_key, parts, stream_meta, secs, thinking, open, fade, sticky } = a;
+    let rows = super::Rows::current();
     let streaming = thinking;
     let default_open = s.thinking_default_open();
     let closing = s.is_shutting(key);
@@ -215,7 +214,7 @@ fn reasoning_in_row_inner(s: &dyn ops::ReasoningOps, p: &Pal, a: ReasoningHeadAr
     let quiet = s.quiet();
     // Roll only the status word. The neighboring heading retains its face and baseline.
     let title = opencode_ui::drum::Drum::new(format!("thought/{key}"), meta.word, UI, p.muted)
-        .pad_y(TRIGGER_INSET)
+        .pad_y(rows.inset())
         .edge_x(6.0)
         .reduced(quiet)
         .face(&|words, active| {
@@ -227,7 +226,7 @@ fn reasoning_in_row_inner(s: &dyn ops::ReasoningOps, p: &Pal, a: ReasoningHeadAr
         })
         .build();
     let heading_el = meta.heading_drum.map(|(secondary, sec_label)| {
-        outline::reasoning_heading_drum(p, key, secondary, sec_label, meta.has_details, quiet)
+        outline::reasoning_heading_drum(p, key, secondary, sec_label, meta.has_details, quiet, rows)
     });
     let trigger = outline::reasoning_trigger_base(
         meta.label,
@@ -236,6 +235,7 @@ fn reasoning_in_row_inner(s: &dyn ops::ReasoningOps, p: &Pal, a: ReasoningHeadAr
         title,
         heading_el,
         meta.tooltip,
+        (rows, p),
     );
     // `open` and `closing` are already gated on `meta.has_details` above, and
     // `wrap_reasoning_head` reads `hold` only when `expanded` is true.
@@ -252,7 +252,7 @@ fn reasoning_in_row_inner(s: &dyn ops::ReasoningOps, p: &Pal, a: ReasoningHeadAr
             (fold_row, hold, None)
         };
         let trigger = s.wire_trigger_press(
-            outline::reasoning_trigger_details_chrome(p, trigger, open),
+            outline::reasoning_trigger_details_chrome(p, trigger, open, rows),
             CollapseArgs {
                 key: key.to_owned(),
                 default_open,
@@ -314,6 +314,7 @@ pub(crate) fn reasoning_in_row<S: TimelineHost>(
     fade: f32,
     sticky: f32,
 ) -> El {
+    super::Rows::of(s);
     reasoning_in_row_inner(
         s,
         p,
@@ -566,7 +567,7 @@ fn reasoning_body_inner(s: &dyn ops::ReasoningOps, p: &Pal, a: ReasoningBodyArgs
         body,
         CollapseArgs { key: key.to_owned(), default_open, fold_row, hold, hint },
     );
-    outline::finish_reasoning_body(section, top_offset, closing)
+    outline::finish_reasoning_body(section, top_offset, closing, super::Rows::current())
 }
 
 /// Attempts to render a live streaming reasoning part as a memoized settled prefix plus an active

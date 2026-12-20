@@ -98,10 +98,10 @@ mod ops {
 
     impl<S: TimelineHost> PendingOps for S {
         fn user_glow_or_menu(&self, id: &str) -> bool {
-            <S as TimelineHost>::user_glow_at(self, id).is_some()
-                || <S as TimelineHost>::user_menu_open_on(self, id)
+            <S as TimelineHost>::user_glow_at(self, id).is_some() || crate::social::menu_open(self, id)
         }
-        fn user_menu_open_on(&self, id: &str) -> bool { <S as TimelineHost>::user_menu_open_on(self, id) }
+        // The quick-react bar pins the prompt's actions like a host menu.
+        fn user_menu_open_on(&self, id: &str) -> bool { crate::social::menu_open(self, id) }
         fn expanded(&self) -> &Disclosures { <S as TimelineHost>::expanded(self) }
         fn viewport_for_prose(&self, session: &str, text: &ProseText, scan: UserMarkdownScan) -> f32 {
             crate::fold::viewport_for_prose(self, session, text, scan)

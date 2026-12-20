@@ -695,7 +695,7 @@ fn resolve_in<'a>(
     let version = s.transcript_version(session);
     let start_key = t.messages.get(start).map(Message::id).filter(|id| !id.is_empty()).ok_or(start);
     let mut h = DefaultHasher::new();
-    (key, start_key, live, after, detail, opencode_i18n::locale().id(),
+    (key, start_key, live, after, detail, crate::style::Rows::current().compact, opencode_i18n::locale().id(),
         opencode_ui::readability::stamp(), rune::text::font_epoch(), s.wrap_code_blocks(), s.session_directory(session)).hash(&mut h);
     let id = h.finish();
     let mut prefix = None;

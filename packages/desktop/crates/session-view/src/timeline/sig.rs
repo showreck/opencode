@@ -690,7 +690,7 @@ pub(in super::super) fn spec_sig<S: TimelineHost>(
             line_hold: &|| s.line_hold(),
             expanded: &|| s.expanded(),
             session_dir: &|| s.session_directory(&t.session),
-            user_blocked: &|id| s.user_glow_at(id).is_some() || s.user_menu_open_on(id),
+            user_blocked: &|id| s.user_glow_at(id).is_some() || crate::social::menu_open(s, id),
             user_status_version: &|id| s.user_status_version(id),
             prompt_footer: &|id| super::super::parts::footer_stamp(s, t, id),
             user_mentions_hash: &|id, text| user_mentions_hash(s, id, text),
