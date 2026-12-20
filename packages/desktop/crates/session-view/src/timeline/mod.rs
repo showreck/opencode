@@ -392,7 +392,7 @@ mod timeline_ops {
         fn session_title(&self, id: &str) -> Option<String> { <S as TimelineHost>::session_title(self, id) }
         fn is_running(&self, id: &str) -> bool { <S as TimelineHost>::run_state(self, id).is_running() }
         fn latest_copy(&self, t: &Transcript) -> Option<usize> { parts::latest_copy_message(self, t) }
-        fn timeline_tiles(&self) -> bool { <S as TimelineHost>::timeline_tiles(self) }
+        fn timeline_tiles(&self) -> bool { crate::style::Rows::of(self).tiles }
         fn has_running_subagent(&self, session: &str) -> bool { <S as TimelineHost>::has_running_subagent(self, session) }
         fn drawn_running_subagent(&self, session: &str, wake: bool) -> Option<bool> { <S as TimelineHost>::drawn_running_subagent(self, session, wake) }
         fn layout(&self, p: &Pal, sk: &str) -> LayoutInfo { row_height::layout(self, p, sk) }
@@ -510,12 +510,11 @@ fn estimate_virtual_height_ops(s: &dyn timeline_ops::TimelineOps, env: &Timeline
 
 /// The timeline, running down to the composer under the pills' `lane` (`jump::over`): at its end
 /// its last row stands over the lane, clear of the fade into the composer. When `header` is
-/// `Some(hdr)`, mounts `hdr` directly inside `scroll-{id}` to preserve the legacy caller contract
-/// (prefer [`timeline_with_top`] with a stationary sibling overlay for `PoseOnly`).
+/// `Some(hdr)`, mounts `hdr` in normal flow at the top of `scroll-{id}`, without sticky clearance.
+/// Stationary identity headers instead use [`timeline_with_top`] with a sibling overlay.
 #[inline]
 pub fn timeline<S: TimelineHost>(s: &S, p: &Pal, id: &str, t: Option<&Transcript>, lane: f32, header: Option<El>) -> El {
-    let top = if header.is_some() { crate::style::HEADER_H } else { 0.0 };
-    timeline_inner(s, p, id, t, lane, top, header)
+    timeline_inner(s, p, id, t, lane, 0.0, header)
 }
 
 /// The timeline with an explicit top header clearance `top` (`HEADER_H` when a stationary
@@ -529,6 +528,7 @@ pub fn timeline_with_top<S: TimelineHost>(s: &S, p: &Pal, id: &str, t: Option<&T
 fn timeline_inner<S: TimelineHost>(
     s: &S, p: &Pal, id: &str, t: Option<&Transcript>, lane: f32, top: f32, header: Option<El>,
 ) -> El {
+    crate::style::Rows::of(s);
     timeline_inner_ops(s, p, id, t, (lane, top, header))
 }
 
@@ -549,7 +549,9 @@ fn timeline_inner_ops(
             ends: &|| s.ends(),
             more_above: &|| s.more_above(id),
             has_partial_output: &|| s.partial_output(id).is_some(),
-            fade_floor: &|| s.fade_floor(crate::jump::lane(true).max(lane)),
+            // At the end Jump to latest is hidden. Touch reserves only an actual activity lane,
+            // not an empty 44 pt pill plus its gap; the fade still clears the final line/footer.
+            fade_floor: &|| s.fade_floor(if crate::style::touch_controls() { lane } else { crate::jump::lane(true).max(lane) }),
             session_title: &|| s.session_title(id),
             is_running: &|| s.is_running(id),
         },

@@ -181,6 +181,7 @@ pub(super) fn cached_version(
     let full_codemode = s.full_codemode(cx.session);
     let flatten = s.flatten_code_mode();
     let flat = full_codemode && !flatten;
+    crate::style::Rows::current().compact.hash(&mut h);
     chrome::begin_cached_hash(
         &mut h,
         &chrome::CachedHashHeader {

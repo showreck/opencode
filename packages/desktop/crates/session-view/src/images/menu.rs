@@ -55,7 +55,14 @@ pub fn on_image<S: TimelineHost>(e: El, d: Dragged, message: Option<&str>) -> El
 }
 
 /// `e`, message `message`'s face, opens its menu on a right-click.
+///
+/// On iOS and touch layouts the ancestor handler would intercept long-press before Rune's
+/// selectable-text word selection and native edit menu (`Copy / Select All`), so message prose
+/// is left as built.
 pub fn on_message<S: TimelineHost>(e: El, session: &str, message: &str) -> El {
+    if cfg!(target_os = "ios") || opencode_ui::style::touch_controls() {
+        return e;
+    }
     let session = (!session.is_empty()).then(|| session.to_owned());
     on::<S>(e, MenuAt { session, message: Some(message.to_owned()), image: None })
 }
