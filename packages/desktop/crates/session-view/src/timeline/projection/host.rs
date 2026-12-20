@@ -13,8 +13,8 @@ pub(in crate::timeline) struct Global {
     /// The device scale the rows were spaced at (`rhythm::prose_insets`): a projection filled
     /// before a window's first view spaced them at 1, so the view that knows the scale respaces.
     scale: u32,
-    /// Bit-packed `Detail` (21 bits: 7 × 3) + 6 boolean projection flags (`turn_diffs`,
-    /// `full_codemode`, `flatten_code_mode`, `timeline_tiles`, `fold_user`, `sources`).
+    /// Bit-packed `Detail` (21 bits: 7 × 3) + 7 boolean projection flags (`turn_diffs`,
+    /// `full_codemode`, `flatten_code_mode`, `timeline_tiles`, `fold_user`, `sources`, `compact_activity_rows`).
     detail_flags: u32,
 }
 
@@ -204,9 +204,10 @@ fn pack_detail_flags(detail: crate::detail::Detail, inp: &Inputs<'_>, fold_user:
     bits | (u32::from(inp.turn_diffs()) << 21)
         | (u32::from(inp.full_codemode()) << 22)
         | (u32::from(inp.flatten_code_mode()) << 23)
-        | (u32::from(inp.timeline_tiles()) << 24)
+        | (u32::from(inp.layout().tiles) << 24)
         | (u32::from(fold_user) << 25)
         | (u32::from(sources) << 26)
+        | (u32::from(inp.layout().compact) << 27)
 }
 
 #[inline(never)]
