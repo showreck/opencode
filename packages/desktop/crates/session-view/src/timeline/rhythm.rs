@@ -26,6 +26,7 @@ use opencode_kit::model::{Message, Part, ProseText, Transcript};
 
 use super::lru::{SessionLru, ensure_rest_hook};
 use super::{RowContent, RowSpec};
+use crate::style::Rows;
 use crate::turns::{self, Block};
 
 /// The small gap: between rows of activity in a reply, or a run of session events
@@ -36,10 +37,6 @@ pub const M: f32 = 20.0;
 /// The large gap: around each thing the user did, and wherever a block starts
 /// (`--timeline-gap-l`).
 pub const L: f32 = 32.0;
-/// The prompt owns this part of the gap whether Working or the first reply follows it
-/// (packages/app/src/session/timeline/message-timeline.tsx, StatusLane). Keep it on
-/// one growth track: a folding tail can shed it faster than streaming text opens.
-pub(super) const PROMPT_LEAD: f32 = L - M;
 
 /// A wordless tail directly under a prompt keeps the same landing motion even
 /// when an empty completion folds the gap away before Working finishes fading.
@@ -384,13 +381,17 @@ fn prose_edges(body: &opencode_kit::model::ProseText) -> Edges {
 /// Block `b`'s place in the rhythm, which its row keeps from the fold that made it
 /// (`RowContent::Turn`'s `detail.edges`), so spacing a turn never folds it again.
 pub fn block_edges(b: &Block, tiles: bool) -> Edges {
-    let part = edges(Who::Agent, Item::Line, LINE_INSET).with_flag(FLAG_ASSISTANT_PART);
+    block_edges_in(b, Rows { tiles, compact: false })
+}
+
+pub(super) fn block_edges_in(b: &Block, rows: Rows) -> Edges {
+    let part = edges(Who::Agent, Item::Line, rows.inset()).with_flag(FLAG_ASSISTANT_PART);
     match b {
         Block::Text { body, .. } => prose_edges(body),
         // Work reporting back starts a block of its own, which the reply continues; with
         // Timeline icon tiles enabled, tiled shell reports stay on the unified tile pitch.
         Block::Events { steps, .. } => {
-            if tiles {
+            if rows.tiles {
                 TILE_EDGES
             } else if steps.iter().all(|s| matches!(s, turns::Step::Notice(_))) {
                 part.with_flag(FLAG_REPORTS)
@@ -400,10 +401,10 @@ pub fn block_edges(b: &Block, tiles: bool) -> Edges {
         }
         // A subagent's rows, its reports too, continue the reply (`spacing.ts`'s `reportsBack`
         // counts only events rows).
-        Block::Subagent { .. } if tiles => TILE_EDGES,
+        Block::Subagent { .. } if rows.tiles => TILE_EDGES,
         Block::Subagent { .. } | Block::Group { .. } | Block::Thought { .. } => part,
         Block::Calls { kind, steps, .. } => {
-            let top = if *kind == turns::Calls::Files && turns::file_run_head_is_card(steps) { 0.0 } else { LINE_INSET };
+            let top = if *kind == turns::Calls::Files && turns::file_run_head_is_card(steps) { 0.0 } else { rows.inset() };
             let mut e = part.with_top(top);
             if *kind == turns::Calls::One {
                 if let Some(tool) = steps.first().and_then(turns::Step::tool_ref).filter(|t| t.name == "execute") {
@@ -418,7 +419,7 @@ pub fn block_edges(b: &Block, tiles: bool) -> Edges {
         }
         // Its 28 pt header sits 6 in like a trigger, and its open answers end 6 over its foot
         // (`question_row::answered`), so the rhythm measures from the words either way.
-        Block::Question { .. } => part,
+        Block::Question { .. } => part.with_top(LINE_INSET).with_bottom(LINE_INSET),
     }
 }
 
@@ -431,12 +432,12 @@ fn is_divider(t: &Transcript, row: &RowContent) -> bool {
     }
 }
 
-fn edges_of(t: &Transcript, tiles: bool, row: &RowContent) -> Option<Edges> {
-    let part = edges(Who::Agent, Item::Line, LINE_INSET).with_flag(FLAG_ASSISTANT_PART);
+fn edges_of(t: &Transcript, rows: Rows, row: &RowContent) -> Option<Edges> {
+    let part = edges(Who::Agent, Item::Line, rows.inset()).with_flag(FLAG_ASSISTANT_PART);
     Some(match row {
         RowContent::User { .. } | RowContent::Pending { .. } | RowContent::UserImages { .. } => edges(Who::User, Item::Line, 0.0),
         RowContent::Notice { message, .. } => match &t.messages[*message as usize] {
-            Message::Notice(n) if tiles && !crate::turn_errors::is_divider(n) => TILE_EDGES,
+            Message::Notice(n) if rows.tiles && !crate::turn_errors::is_divider(n) => TILE_EDGES,
             Message::Notice(n) if matches!(n.kind, opencode_kit::model::NoticeKind::Finished(ref f) if f.subagent) => part,
             Message::Notice(n) if matches!(n.kind, opencode_kit::model::NoticeKind::Finished(_)) => part.with_flag(FLAG_REPORTS),
             _ => edges(Who::Event, Item::Line, 0.0),
@@ -450,7 +451,7 @@ fn edges_of(t: &Transcript, tiles: bool, row: &RowContent) -> Option<Edges> {
         }
         RowContent::CompactionQueued(_) | RowContent::TurnDivider(_) | RowContent::ForkOrigin(_) => edges(Who::Event, Item::Line, 0.0),
         RowContent::PendingNotice(_, subagent, _) => {
-            if tiles {
+            if rows.tiles {
                 TILE_EDGES
             } else if *subagent {
                 part
@@ -480,18 +481,20 @@ fn edges_of(t: &Transcript, tiles: bool, row: &RowContent) -> Option<Edges> {
 
 /// The gap between two rows (`spacing.ts`'s `gap` + `timeline-next/row.tsx:805-816`):
 /// blocks stand `M` apart while a script stands `S` from its own file changes.
-fn gap(above: Edges, below: Edges) -> f32 {
-    if below.reports() || above.who() != below.who() || below.who() == Who::User {
-        L
+fn gap(rows: Rows, above: Edges, below: Edges, lead: f32) -> f32 {
+    let target = if below.reports() || above.who() != below.who() || below.who() == Who::User {
+        rows.large()
+    } else if rows.compact && above.assistant_part() && below.assistant_part() {
+        return rows.step_gap(above.bottom, below.top);
+    } else if above.tile() && below.tile() {
+        TILE_STACK
     } else if above.item() == below.item() {
-        if above.tile() && below.tile() {
-            return TILE_STACK;
-        }
         let before_own_changes = above.execute_tag() != 0 && above.execute_tag() == below.changes_script_tag();
-        if above.assistant_part() && !before_own_changes { M } else { S }
+        if above.assistant_part() && !before_own_changes { rows.medium() } else { S }
     } else {
-        M
-    }
+        rows.medium()
+    };
+    (target - lead - above.bottom - below.top).max(0.0)
 }
 
 pub(super) fn last_prompt_key(rows: &[RowSpec]) -> Option<&str> {
@@ -504,10 +507,10 @@ fn starts_reply(row: &RowContent) -> bool {
         | RowContent::PendingNotice(..) | RowContent::Notice { .. })
 }
 
-fn prompt_lead(key: &str) -> RowSpec {
+fn prompt_lead(key: &str, rows: Rows) -> RowSpec {
     RowSpec {
         key: format!("gap-reply-{key}"),
-        content: RowContent::Gap { height: PROMPT_LEAD, divider: None },
+        content: RowContent::Gap { height: rows.lead(), divider: None },
         streaming: false,
     }
 }
@@ -516,7 +519,7 @@ fn prompt_lead(key: &str) -> RowSpec {
 /// before non-joined prompts, dividers, and compaction error cards whenever rows exist above them
 /// (`has_above || i > 0`), keeping inter-row spacing out of collapsible rows' `.clip_soft(0.0)`
 /// boxes while preserving adjacent `joined_row_face("bubble")` prompt runs (`above == true`).
-pub(super) fn insert_gaps(t: &Transcript, has_above: bool, out: &mut Vec<RowSpec>, next: Option<&RowSpec>) {
+pub(super) fn insert_gaps(t: &Transcript, rows: Rows, has_above: bool, out: &mut Vec<RowSpec>, next: Option<&RowSpec>) {
     if out.is_empty() {
         return;
     }
@@ -557,11 +560,11 @@ pub(super) fn insert_gaps(t: &Transcript, has_above: bool, out: &mut Vec<RowSpec
         }
         if let Some(key) = last_prompt_key(out) {
             match &mut row.content {
-                first if starts_reply(first) => out.push(prompt_lead(key)),
-                RowContent::TurnTail { detail, .. } if detail.prompt_lead == PromptLead::Present => out.push(prompt_lead(key)),
+                first if starts_reply(first) => out.push(prompt_lead(key, rows)),
+                RowContent::TurnTail { detail, .. } if detail.prompt_lead == PromptLead::Present => out.push(prompt_lead(key, rows)),
                 RowContent::TurnFooter { reply: None, extra, .. } => {
-                    out.push(prompt_lead(key));
-                    *extra -= PROMPT_LEAD;
+                    out.push(prompt_lead(key, rows));
+                    *extra -= rows.lead();
                 }
                 _ => {}
             }
@@ -572,14 +575,14 @@ pub(super) fn insert_gaps(t: &Transcript, has_above: bool, out: &mut Vec<RowSpec
     if let Some(key) = last_prompt_key(out)
         && next.is_some_and(|r| starts_reply(&r.content) && !is_divider(t, &r.content))
     {
-        out.push(prompt_lead(key));
+        out.push(prompt_lead(key, rows));
     }
 }
 
 /// Sets the room between each row in `out` and the row above it (see the table above), either on
 /// the row's own top padding or in its preceding [`RowContent::Gap`] row.
-pub(super) fn space(t: &Transcript, tiles: bool, out: &mut [RowSpec]) {
-    space_at(t, tiles, out, 0..out.len());
+pub(super) fn space(t: &Transcript, rows: Rows, out: &mut [RowSpec]) {
+    space_at(t, rows, out, 0..out.len());
 }
 
 /// [`space`] for rows `at` alone, from the row above them: where two spans of a projection meet
@@ -590,19 +593,19 @@ pub(super) fn space(t: &Transcript, tiles: bool, out: &mut [RowSpec]) {
 /// row (`timeline-next/projection.ts` `TurnGap`), so older history prepending above row 0 shifts
 /// visible rows by `0 pt` and collapsible rows above a prompt or divider clip cleanly at their
 /// own bottom edge.
-pub(super) fn space_at(t: &Transcript, tiles: bool, out: &mut [RowSpec], at: std::ops::Range<usize>) {
+pub(super) fn space_at(t: &Transcript, rows: Rows, out: &mut [RowSpec], at: std::ops::Range<usize>) {
     let start = at.start.min(out.len());
     let mut above: Option<(usize, Option<Edges>)> = out[..start]
         .iter()
         .enumerate()
         .rfind(|(_, r)| !matches!(r.content, RowContent::Gap { .. }))
-        .map(|(i, r)| (i, edges_of(t, tiles, &r.content)));
+        .map(|(i, r)| (i, edges_of(t, rows, &r.content)));
     let end = at.end.min(out.len());
     for i in start..end {
         if matches!(out[i].content, RowContent::Gap { .. }) {
             continue;
         }
-        let here = edges_of(t, tiles, &out[i].content);
+        let here = edges_of(t, rows, &out[i].content);
         let Some((up, prev)) = above.replace((i, here)) else { continue };
         let gap_slot = i.checked_sub(1).filter(|&g| matches!(out[g].content, RowContent::Gap { .. }));
         let here_divider = is_divider(t, &out[i].content);
@@ -618,9 +621,9 @@ pub(super) fn space_at(t: &Transcript, tiles: bool, out: &mut [RowSpec], at: std
             let h = if up_divider || after_active_tail {
                 0.0
             } else if let (Some(prev), Some(h)) = (prev, here) {
-                (gap(prev, h) - prev.bottom - h.top).max(0.0).round()
+                gap(rows, prev, h, 0.0).round()
             } else {
-                L
+                rows.large()
             };
             if let Some(g) = gap_slot && let RowContent::Gap { height, .. } = &mut out[g].content {
                 *height = h;
@@ -632,20 +635,20 @@ pub(super) fn space_at(t: &Transcript, tiles: bool, out: &mut [RowSpec], at: std
                 && let Some(g) = gap_slot
                 && let RowContent::Gap { height, .. } = &mut out[g].content
             {
-                *height = (gap(prev, h) - prev.bottom - h.top).max(0.0).round();
+                *height = gap(rows, prev, h, 0.0).round();
             }
             continue;
         }
         if up_divider && let RowContent::TurnDiff { detail, .. } = &mut out[i].content {
-            detail.pt = L;
+            detail.pt = rows.large();
             continue;
         }
         let prompt = matches!(out[i].content, RowContent::User { .. } | RowContent::Pending { .. } | RowContent::UserImages { .. });
         if prompt && let Some(g) = gap_slot {
             let h = if after_active_tail {
-                (L - crate::working::LANE_TEXT_BOTTOM).max(0.0).round()
+                (rows.large() - crate::working::LANE_TEXT_BOTTOM).max(0.0).round()
             } else if let (Some(prev), Some(h)) = (prev, here) {
-                if prev.who() != Who::User { (gap(prev, h) - prev.bottom - h.top).max(0.0).round() } else { 16.0 }
+                if prev.who() != Who::User { gap(rows, prev, h, 0.0).round() } else { 16.0 }
             } else {
                 16.0
             };
@@ -658,8 +661,8 @@ pub(super) fn space_at(t: &Transcript, tiles: bool, out: &mut [RowSpec], at: std
             continue;
         }
         if let (Some(prev), Some(h)) = (prev, here) {
-            let lead = if gap_slot.is_some() && prev.who() == Who::User { PROMPT_LEAD } else { 0.0 };
-            let room = (gap(prev, h) - lead - prev.bottom - h.top).max(0.0);
+            let lead = if gap_slot.is_some() && prev.who() == Who::User { rows.lead() } else { 0.0 };
+            let room = gap(rows, prev, h, lead);
             match &mut out[i].content {
                 // Consecutive joined prompts (`above == true`) keep `4 pt` on the lower bubble.
                 RowContent::User { top, .. } | RowContent::Pending { top, .. } => if prev.who() != Who::User && room > 0.0 { *top = room },
@@ -671,7 +674,7 @@ pub(super) fn space_at(t: &Transcript, tiles: bool, out: &mut [RowSpec], at: std
         }
         if let Some(room) = top_of(&mut out[i].content) {
             *room = if prompt && after_active_tail {
-                (L - crate::working::LANE_TEXT_BOTTOM).max(0.0).round()
+                (rows.large() - crate::working::LANE_TEXT_BOTTOM).max(0.0).round()
             } else {
                 room.round()
             };
@@ -695,8 +698,8 @@ pub(super) fn top_of(row: &mut RowContent) -> Option<&mut f32> {
 /// Extra top room inside the active `TurnTail` lane so `Working` / `Thinking` / `Waiting`
 /// follows the same vertical rhythm as every other assistant activity row (`L` 32 pt below a
 /// user prompt, `M` 20 pt below prose or activity) instead of crowding at `LANE_TEXT_TOP` (11 pt).
-pub(super) fn tail_extra_iter<'a>(t: &Transcript, tiles: bool, rows_rev: impl IntoIterator<Item = &'a RowSpec>) -> f32 {
-    let Some(prev) = rows_rev.into_iter().find_map(|r| edges_of(t, tiles, &r.content)) else { return 0.0 };
+pub(super) fn tail_extra_iter<'a>(t: &Transcript, rows: Rows, rows_rev: impl IntoIterator<Item = &'a RowSpec>) -> f32 {
+    let Some(prev) = rows_rev.into_iter().find_map(|r| edges_of(t, rows, &r.content)) else { return 0.0 };
     let tail = edges(Who::Agent, Item::Line, crate::working::LANE_TEXT_TOP).with_flag(FLAG_ASSISTANT_PART);
-    (gap(prev, tail) - prev.bottom - tail.top).max(0.0).round()
+    gap(rows, prev, tail, 0.0).round()
 }

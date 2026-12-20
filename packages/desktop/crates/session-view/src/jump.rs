@@ -619,12 +619,15 @@ fn fit_inner(pills_key: &str, style: styles::JumpStyle, last: &std::cell::Cell<F
     out
 }
 
-/// `None` puts the button in the activity row; otherwise centre it at this lift.
+/// `None` puts the button in the activity row; otherwise float it at this lift.
+/// Touch always uses the trailing edge, including when crowded pills force a separate row.
 fn floating_fit<S: TimelineHost>(s: &S, pills_key: Option<&str>, style: styles::JumpStyle, lift: f32, last: &std::cell::Cell<Fit>) -> (Option<f32>, Fit) {
     let align = s.lane_align();
-    let centre = s.knobs().get(&JUMP_PLACE) as usize == 1 || align == Align::End;
+    let touch = crate::style::touch_controls();
+    let centre = !touch && (s.knobs().get(&JUMP_PLACE) as usize == 1 || align == Align::End);
     let room = match pills_key {
         None => Fit::Beside,
+        Some(_) if touch && align == Align::End => Fit::Above,
         Some(_) if centre && align == Align::Center => Fit::Above,
         Some(key) => fit(key, style, last, |pills, button| {
             if centre {

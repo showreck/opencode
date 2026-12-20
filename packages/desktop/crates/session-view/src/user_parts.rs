@@ -162,11 +162,16 @@ mod ops {
         fn can_open_session(&self) -> bool;
         fn has_chip_preview(&self) -> bool;
         fn reply_link_help(&self, url: &str) -> Option<String>;
+        fn mention_tint(&self, name: &str) -> Option<u8>;
     }
 
     const _: Option<&dyn BubbleBadgeOps> = None;
 
     impl<S: TimelineHost> BubbleBadgeOps for S {
+        fn mention_tint(&self, name: &str) -> Option<u8> {
+            <S as TimelineHost>::mention_tint(self, name)
+        }
+
         fn session_ref(&self, id: &str) -> Option<SessionRef> {
             <S as TimelineHost>::session_ref(self, id)
         }
@@ -213,7 +218,13 @@ fn bubble_badges_inner(s: &dyn ops::BubbleBadgeOps, p: &Pal, id: &str, body: &st
     } else {
         (body.to_owned(), Vec::new())
     };
-    if marks.is_empty() && !has_url {
+    let people = if has_at {
+        let taken: Vec<_> = marks.iter().map(|m| m.range.clone()).collect();
+        crate::social::people(&|name| s.mention_tint(name), p, &text, &taken)
+    } else {
+        Vec::new()
+    };
+    if marks.is_empty() && people.is_empty() && !has_url {
         return (text, Vec::new(), Vec::new(), Vec::new(), Vec::new());
     }
     let mut links: Vec<(usize, rune::Link)> = marks
@@ -254,10 +265,12 @@ fn bubble_badges_inner(s: &dyn ops::BubbleBadgeOps, p: &Pal, id: &str, body: &st
         .filter(|m| matches!(m.kind, MentionKind::File | MentionKind::Image | MentionKind::Directory))
         .map(|m| m.range.clone())
         .collect();
-    let pills = marks
+    let mut pills: Vec<_> = marks
         .into_iter()
         .map(|m| (m.range, mention_style(p, m.kind).fg(ink)))
+        .chain(people)
         .collect();
+    pills.sort_by_key(|(r, _)| r.start);
     (text, pills, spans, links, paths)
 }
 

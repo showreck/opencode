@@ -125,7 +125,7 @@ where
     P: Fn(&mut S, &mut Tx) + 'static,
     C: Fn(&mut S, &mut Tx) + 'static,
 {
-    if s.timeline_tiles() {
+    if crate::style::Rows::of(s).tiles {
         return view_tiles(s, p, ids, events, open, (press, collapse));
     }
     grouped_view_in_row(s, p, ids, events, (open, false), (press, collapse))
@@ -159,11 +159,12 @@ where
         return col();
     }
     let animate = s.smooth_timeline() && !s.reduced_motion();
-    let (trigger, items, label) = build_grouped_words(p, session, key, events, &buckets, failed, animate);
+    let rows = crate::style::Rows::of(s);
+    let (trigger, items, label) = build_grouped_words(p, session, key, events, &buckets, failed, (animate, rows));
     let trigger = if items.is_empty() {
         trigger.role("group").label(label)
     } else {
-        let a = el().key("arrow").w(16.0).h(24.0).ml(2.0).center().transition(Transition::none()).child(arrow(p, open));
+        let a = el().key("arrow").w(16.0).h(rows.height().min(24.0)).ml(2.0).center().transition(Transition::none()).child(arrow(p, open));
         hoverable(p, trigger).role("button").label(label).expanded(open).on_press(press)
             .child(if open || crate::style::hover_none() { a } else { a.group_opacity(0.0, 1.0) })
     };
@@ -179,7 +180,7 @@ fn build_grouped_words<'a>(
     events: &'a [Event],
     buckets: &[events::Bucket],
     failed: usize,
-    animate: bool,
+    (animate, rows): (bool, crate::style::Rows),
 ) -> (El, Vec<&'a Event>, String) {
     let id_key = key.strip_prefix("c-").unwrap_or(key);
     let items: Vec<&Event> = events.iter().filter(|e| e.title.is_some()).collect();
@@ -195,10 +196,10 @@ fn build_grouped_words<'a>(
         if k > 0 { bucket = bucket.child(text("\u{00b7}").key("sep").font(UI).color(p.muted)); }
         let odo_suffix = format_index_key(b"-b", k, &mut key_buf);
         let detail_el = with_stack_key_parts(&["odo-ev-", session, "-", id_key, odo_suffix.as_ref()], |odo_key| {
-            counted_detail(odo_key, &detail, b.count, p.text, animate)
+            counted_detail(odo_key, &detail, b.count, rows.ink(p, all_failed), animate)
         });
         let body = row().key("body").gap(5.0).center_y().shrink().min_w(0.0)
-            .child(mark_with(p, m, verb, animate))
+            .child(rows.icon(p, "shell", all_failed).unwrap_or_else(|| mark_with(p, m, verb, animate)))
             .child(detail_el);
         words = words.child(bucket.child(body));
     }
@@ -222,7 +223,7 @@ fn build_grouped_words<'a>(
     // cleanly inside the timeline column when narrow (avoiding `self_start()` min-content overflow).
     // One outer `animate_layout` layer propagates `RowLayout::Horizontal`, `SLIDE`, and `quiet_row`
     // mount suppression down the trigger subtree without replay on mount or virtual recycling.
-    let mut trigger = row().key("trigger").h(28.0).gap(4.0).center_y().shrink().min_w(0.0).transition(Transition::none()).child(words);
+    let mut trigger = row().key("trigger").h(rows.height()).gap(4.0).center_y().shrink().min_w(0.0).transition(Transition::none()).child(words);
     if animate { trigger = trigger.animate_layout().animated_changes().motion(SLIDE); }
     (trigger, items, label)
 }
@@ -545,7 +546,7 @@ fn subagent_with_impl<S: TimelineHost>(
     s: &S, p: &Pal, session: &str, e: &Event,
     call: Option<(&str, &opencode_kit::model::ToolStatus)>, stagger: usize,
 ) -> El {
-    if s.timeline_tiles() {
+    if crate::style::Rows::of(s).tiles {
         return subagent_tile(s, p, session, e, call, stagger);
     }
     subagent_classic(s, p, session, e, call)
@@ -771,9 +772,11 @@ fn subagent_classic_inner(
     let said = subagent_said(status, &name, &title, err.as_deref());
     let word = text(status).key(m.word_key()).font(UI_MED).color(ink);
     let word = if animate { word.transition_motion(Spring::new(WORD_IN, 0.0), Spring::new(GLYPH_OUT, 0.0)) } else { word.transition(Transition::none()) };
-    let badge = row().key("status").gap(6.0).center_y().child(el().key("bar").size(3.0, 10.0).radius(1.5).fill(ink)).child(word);
+    let rows = crate::style::Rows::current();
+    let glyph = rows.icon(p, "subagent", e.failed).unwrap_or_else(|| el().key("bar").size(3.0, 10.0).radius(1.5).fill(ink));
+    let badge = row().key("status").gap(6.0).center_y().child(glyph).child(word);
     let shown_title = crate::tools::plain::one_line(&title);
-    let mut line = row().key("subagent").h(28.0).gap(8.0).center_y().shrink().min_w(0.0).transition(Transition::none()).label(said);
+    let mut line = row().key("subagent").h(rows.height()).gap(8.0).center_y().shrink().min_w(0.0).transition(Transition::none()).label(said);
     if animate { line = line.animate_layout().animated_changes().motion(SLIDE); }
     if let Some(err) = err {
         line = line.help(err);
@@ -781,7 +784,7 @@ fn subagent_classic_inner(
     let line = line
         .child(badge)
         .children((!name.is_empty()).then(|| text(name.clone()).key("subagent-agent").font(UI).color(p.muted)))
-        .children((!shown_title.is_empty()).then(|| subagent_title_el(shown_title, p.text)))
+        .children((!shown_title.is_empty()).then(|| subagent_title_el(shown_title, rows.ink(p, e.failed))))
         .children(crate::tools::codemode::repeat_badge(p, e.count));
     match child {
         Some(child) => (line.role("link").radius(4.0).focus_default(p), Some((child, title))),

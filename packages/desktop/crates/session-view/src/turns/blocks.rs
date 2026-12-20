@@ -126,7 +126,7 @@ pub(super) fn has_open_thought<S: TimelineHost>(s: &S, steps: &[Step]) -> bool {
     )
 }
 
-/// Visual bottom overhang of a standalone `Block::Calls` row (`rhythm` expects `TRIGGER_INSET`).
+/// Visual bottom overhang of a standalone `Block::Calls` row before padding to its trigger inset.
 fn calls_foot<S: TimelineHost, Id>(
     s: &S,
     session: &str,

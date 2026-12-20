@@ -513,7 +513,7 @@ mod ops {
     const _: Option<&dyn RowBuildOps> = None;
 
     impl<S: TimelineHost> RowBuildOps for S {
-        fn user_glow_or_menu(&self, id: &str) -> bool { <S as TimelineHost>::user_glow_at(self, id).is_some() || <S as TimelineHost>::user_menu_open_on(self, id) }
+        fn user_glow_or_menu(&self, id: &str) -> bool { <S as TimelineHost>::user_glow_at(self, id).is_some() || crate::social::menu_open(self, id) }
         fn user_mentions_hash(&self, id: &str, text: &ProseText) -> u64 { stamp_cache::user_mentions_hash(self, id, text) }
         fn expanded(&self) -> &Disclosures { <S as TimelineHost>::expanded(self) }
         fn viewport_for_prose(&self, session: &str, text: &ProseText, scan: UserMarkdownScan) -> f32 { crate::fold::viewport_for_prose(self, session, text, scan) }
