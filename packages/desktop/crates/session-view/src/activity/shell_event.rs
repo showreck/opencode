@@ -243,21 +243,24 @@ pub(super) fn classic_item<S: TimelineHost>(s: &S, p: &Pal, ids: (&str, &str, &s
     let expandable = is_expandable(e, sr.as_deref());
     let tag = status_tag(e, sr.as_deref());
     let said = said_label(shell, command, tag.as_ref());
-    let line = command_line(p, command, TOOL_CODE, expandable);
+    let rows = crate::style::Rows::of(s);
+    let line = command_line(&Pal { text: rows.ink(p, e.failed), ..*p }, command, TOOL_CODE, expandable);
     let tag_el = tag.as_ref().map(|(w, danger)| super::tag(p, w, *danger));
     if !expandable {
         let mut key_buf = [0u8; 32];
         let item_key = format_index_key(b"item-", k, &mut key_buf);
-        return row().key(&*item_key).h(28.0).w_full().gap(6.0).center_y().shrink().min_w(0.0)
+        return row().key(&*item_key).h(rows.height()).w_full().gap(6.0).center_y().shrink().min_w(0.0)
             .role("group").label(said).help(command.to_owned())
+            .children(rows.icon(p, "shell", e.failed))
             .child(text(shell).key("name").font(UI).color(p.muted))
             .child(line).children(crate::tools::codemode::repeat_badge(p, e.count)).children(tag_el);
     }
     expandable_item(s, p, ids, k, e, sr.as_ref(), command, said, (true, nested), |open| {
-        row().key("trigger").h(28.0).gap(6.0).center_y().shrink().min_w(0.0)
+        row().key("trigger").h(rows.height()).gap(6.0).center_y().shrink().min_w(0.0)
+            .children(rows.icon(p, "shell", e.failed))
             .child(text(shell).key("name").font(UI).color(p.muted))
             .child(line).children(crate::tools::codemode::repeat_badge(p, e.count)).children(tag_el)
-            .child(script_notice::disclosure_arrow(p, open, 24.0))
+            .child(script_notice::disclosure_arrow(p, open, rows.height().min(24.0)))
     })
 }
 

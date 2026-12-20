@@ -449,10 +449,13 @@ fn trigger_line<S: TimelineHost>(
     press: Press,
     action: Option<El>,
 ) -> (El, bool) {
+    let rows = crate::style::Rows::of(s);
     let title_el = if d.busy() {
         crate::working::shimmer(s, p, &t.title, UI).key("title")
     } else {
-        trigger_inner::static_title(p, &t.title, UI)
+        // Compact rows say a failed call in the danger colour from its first word.
+        let ink = if rows.compact && d.phase == Phase::Errored { p.danger } else { p.muted };
+        trigger_inner::static_title(&Pal { muted: ink, ..*p }, &t.title, UI)
     };
     let toggles = matches!(press, Press::Toggle(_));
     let built = chrome::trigger_button_face(
@@ -462,7 +465,7 @@ fn trigger_line<S: TimelineHost>(
         d,
         t,
         title_el,
-        [toggles, crate::disclosure::springing(s)],
+        (toggles, crate::disclosure::springing(s), rows),
     );
     let button = match press {
         Press::None => built.button,
@@ -474,7 +477,7 @@ fn trigger_line<S: TimelineHost>(
     };
     let code_act = source_execute_code_action(s, p, cx.session, c);
     let host = s.tool_row_action(p, cx.session, c);
-    trigger_inner::finish_trigger_actions(button, [action, code_act, host], built.decorated)
+    trigger_inner::finish_trigger_actions(button, [action, code_act, host], built.decorated, rows.height())
 }
 
 pub(crate) fn as_flat_execute<'a>(c: &'a Call<'a>) -> Call<'a> {

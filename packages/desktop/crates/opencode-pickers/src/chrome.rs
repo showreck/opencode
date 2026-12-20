@@ -11,7 +11,7 @@ use rune_theme_opencode::icons as ic;
 /// (`editor.tsx:1108`, `-ms-0.5 -me-1` on the 6 pt gap) sits 4 after the label and 7 in from the
 /// end, in `icon-icon-muted` (`icon-icon-base` while `open`). Its keyboard ring sits 2 inside it
 /// (`editor.css:70-73`).
-pub(crate) fn ghost_with(p: &Pal, key: &str, label: El, chevron: bool, open: bool) -> El {
+pub fn ghost_with(p: &Pal, key: &str, label: El, chevron: bool, open: bool) -> El {
     let room = chevron;
     row()
         .key(key)

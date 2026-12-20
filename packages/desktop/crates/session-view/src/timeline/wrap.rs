@@ -176,6 +176,7 @@ struct WrapContext<'a> {
     software_decorative_reduced: bool,
     smooth: bool,
     reduced_motion: bool,
+    trigger_inset: f32,
     springing: bool,
     streaming: bool,
     tail_fold: Option<super::tail::TailFold>,
@@ -318,7 +319,7 @@ fn wrap_row_settled(spec: &RowSpec, cx: &WrapContext<'_>, row: El) -> El {
             // A virtual step can land before the group finishes growing.
             // Keep the feather inside the bottom inset, clear of the rail.
             FoldEdge::Open if matches!(disc_state, Some(Disclosure::Open))
-                && spec.tool_group() && !cx.reduced_motion => (row, crate::style::TRIGGER_INSET.min(fold_edge)),
+                && spec.tool_group() && !cx.reduced_motion => (row, cx.trigger_inset.min(fold_edge)),
             FoldEdge::Open => (row, 0.0),
             FoldEdge::Closed => (row, COMPACT_FEATHER.min(fold_edge)),
         };
@@ -731,6 +732,7 @@ impl RowSpec {
             software_decorative_reduced,
             smooth: s.smooth_timeline(),
             reduced_motion: s.reduced_motion(),
+            trigger_inset: crate::style::Rows::current().inset(),
             springing: s.springing(),
             streaming: opts.streaming,
             tail_fold: opts.tail_fold,

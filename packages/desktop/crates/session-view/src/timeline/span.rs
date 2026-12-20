@@ -78,19 +78,19 @@ pub(super) struct SpanBuilder {
     pub pending: Vec<RowSpec>,
     shell_gaps: Vec<(usize, usize, f32)>,
     turns: Vec<TurnMeta>,
-    tiles: bool,
+    layout: crate::style::Rows,
     older: bool,
 }
 
 impl SpanBuilder {
-    fn new(tiles: bool, older: bool) -> Self {
+    fn new(layout: crate::style::Rows, older: bool) -> Self {
         Self {
             chunks: Vec::new(),
             chunks_rows: 0,
             pending: Vec::new(),
             shell_gaps: Vec::new(),
             turns: Vec::new(),
-            tiles,
+            layout,
             older,
         }
     }
@@ -130,9 +130,9 @@ impl SpanBuilder {
         let has_above = self.older || self.chunks_rows > 0;
         space_shells(&mut self.pending, std::mem::take(&mut self.shell_gaps));
         dividers::pair_switches(t, &mut self.pending);
-        rhythm::insert_gaps(t, has_above, &mut self.pending, next);
+        rhythm::insert_gaps(t, self.layout, has_above, &mut self.pending, next);
         dividers::stack(t, &mut self.pending);
-        rhythm::space(t, self.tiles, &mut self.pending);
+        rhythm::space(t, self.layout, &mut self.pending);
         if !self.pending.is_empty() {
             let chunk: Rc<[RowSpec]> = std::mem::take(&mut self.pending).into();
             self.chunks_rows += chunk.len();
@@ -172,7 +172,7 @@ impl SpanBuilder {
             .iter()
             .rev()
             .chain(self.chunks.iter().rev().flat_map(|c| c.iter().rev()));
-        rhythm::tail_extra_iter(t, self.tiles, rev)
+        rhythm::tail_extra_iter(t, self.layout, rev)
     }
 
     fn finish(mut self, t: &Transcript) -> SpanOut {
@@ -422,7 +422,7 @@ impl MsgIx {
     }
 }
 
-/// Bit-packed booleans for [`Inputs`] (10 flags in 2 bytes instead of 10 bytes).
+/// Bit-packed booleans for [`Inputs`] (11 flags in 2 bytes).
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 #[repr(transparent)]
 pub(super) struct InputFlags(u16);
@@ -438,6 +438,7 @@ impl InputFlags {
     const FULL_CODEMODE: u16 = 1 << 7;
     const FLATTEN_CODE_MODE: u16 = 1 << 8;
     const TIMELINE_TILES: u16 = 1 << 9;
+    const COMPACT_ACTIVITY: u16 = 1 << 10;
 
     #[inline]
     const fn has(self, bit: u16) -> bool {
@@ -476,7 +477,7 @@ struct ReadRaw<'a> {
     turn_diffs: bool,
     full_codemode: bool,
     flatten_code_mode: bool,
-    timeline_tiles: bool,
+    layout: crate::style::Rows,
     hint_turn: Option<&'a str>,
 }
 
@@ -538,7 +539,8 @@ fn build_inputs<'a>(t: &Transcript, raw: ReadRaw<'a>) -> Inputs<'a> {
         | (u16::from(raw.turn_diffs) << 6)
         | (u16::from(raw.full_codemode) << 7)
         | (u16::from(raw.flatten_code_mode) << 8)
-        | (u16::from(raw.timeline_tiles) << 9);
+        | (u16::from(raw.layout.tiles) << 9)
+        | (u16::from(raw.layout.compact) << 10);
     let hint_footer = raw
         .hint_turn
         .and_then(|turn| t.hot_index_of(turn))
@@ -611,8 +613,11 @@ impl<'a> Inputs<'a> {
         self.flags.has(InputFlags::FLATTEN_CODE_MODE)
     }
     #[inline]
-    pub(super) const fn timeline_tiles(&self) -> bool {
-        self.flags.has(InputFlags::TIMELINE_TILES)
+    pub(super) const fn layout(&self) -> crate::style::Rows {
+        crate::style::Rows {
+            tiles: self.flags.has(InputFlags::TIMELINE_TILES),
+            compact: self.flags.has(InputFlags::COMPACT_ACTIVITY),
+        }
     }
 
     #[inline]
@@ -633,7 +638,8 @@ mod ops {
         fn executing(&self, sid: &str) -> bool;
         fn fork(&self, sid: &str) -> Option<(i64, Option<usize>)>;
         fn detail(&self) -> Detail;
-        fn flags(&self, sid: &str) -> [bool; 5];
+        fn flags(&self, sid: &str) -> [bool; 4];
+        fn layout(&self) -> crate::style::Rows;
     }
     const _: Option<&dyn ReadOps> = None;
     impl<S: TimelineHost> ReadOps for S {
@@ -647,7 +653,8 @@ mod ops {
         fn executing(&self, sid: &str) -> bool { <S as TimelineHost>::is_session_executing(self, sid) }
         fn fork(&self, sid: &str) -> Option<(i64, Option<usize>)> { <S as TimelineHost>::session_fork(self, sid) }
         fn detail(&self) -> Detail { <S as TimelineHost>::timeline_detail(self) }
-        fn flags(&self, sid: &str) -> [bool; 5] { [<S as TimelineHost>::more_above(self, sid), <S as TimelineHost>::turn_diffs(self), <S as TimelineHost>::full_codemode(self, sid), <S as TimelineHost>::flatten_code_mode(self), <S as TimelineHost>::timeline_tiles(self)] }
+        fn flags(&self, sid: &str) -> [bool; 4] { [<S as TimelineHost>::more_above(self, sid), <S as TimelineHost>::turn_diffs(self), <S as TimelineHost>::full_codemode(self, sid), <S as TimelineHost>::flatten_code_mode(self)] }
+        fn layout(&self) -> crate::style::Rows { crate::style::Rows::of(self) }
     }
 }
 
@@ -659,8 +666,9 @@ fn read_inputs<'a>(s: &'a dyn ops::ReadOps, t: &Transcript) -> Inputs<'a> {
     let working_idle = run.is_running() && revert.is_none() && s.working_label(sid).is_none();
     let hint_turn = s.turn_tail_extra(sid).filter(|(turn, _)| s.needs_hint_footer(sid, turn)).map(|(turn, _)| turn);
     let (executing, fork, detail) = (s.executing(sid), s.fork(sid), s.detail());
-    let [more_above, turn_diffs, full_codemode, flatten_code_mode, timeline_tiles] = s.flags(sid);
-    build_inputs(t, ReadRaw { run, executing, revert, fork, inbox, queued, detail, working_idle, more_above, turn_diffs, full_codemode, flatten_code_mode, timeline_tiles, hint_turn })
+    let [more_above, turn_diffs, full_codemode, flatten_code_mode] = s.flags(sid);
+    let layout = s.layout();
+    build_inputs(t, ReadRaw { run, executing, revert, fork, inbox, queued, detail, working_idle, more_above, turn_diffs, full_codemode, flatten_code_mode, layout, hint_turn })
 }
 
 /// How far back from the transcript's end a waiting steer is looked for among its prompts.
@@ -758,7 +766,7 @@ const _: () = {
 pub(super) fn project_with(host: &super::projection::ProjectHost<'_>, t: &Transcript, inp: &Inputs<'_>, range: Range<usize>, last: bool) -> SpanOut {
     let cache = turn_cache::TurnCacheHost {
         source_id: host.source_id, version: host.version, revert: inp.revert,
-        stopped: host.stopped, tiles: inp.timeline_tiles(), changed_from: host.changed_from,
+        stopped: host.stopped, layout: inp.layout(), changed_from: host.changed_from,
     };
     let inner = project_impl::ProjectHost {
         cache, sources_enabled: host.sources_enabled,

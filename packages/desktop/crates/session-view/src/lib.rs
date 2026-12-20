@@ -37,6 +37,7 @@ pub mod recall;
 pub mod returning;
 pub mod run_state;
 pub mod session_chips;
+pub mod social;
 pub mod sources_chip;
 pub mod style;
 pub mod subagent_card;
@@ -87,7 +88,7 @@ use std::ops::Range;
 
 use opencode_kit::client::Request;
 use opencode_kit::model::{Inbox, InboxItem, ModelRef, ToolStatus, Transcript};
-use rune::{Cx, El, SelectionChange, TextHighlight, Tx, col};
+use rune::{Cx, El, SelectionChange, TextHighlight, Tx};
 use rune_knobs::Knobs;
 
 mod view_state;
@@ -158,9 +159,9 @@ pub trait TimelineHost: Sized + 'static {
     }
     /// Settings › Experimental › Timeline icon tiles: draw standalone subagents, background
     /// scripts, shells, and notices on unified 22 pt outline icon tiles.
-    fn timeline_tiles(&self) -> bool {
-        false
-    }
+    fn timeline_tiles(&self) -> bool { false }
+    /// Use short, muted, icon-prefixed activity rows and tighter timeline spacing.
+    fn compact_activity_rows(&self) -> bool { false }
 
     fn active_session_id(&self) -> Option<&str>;
     /// The outgoing timeline can stay on screen while the active session loads.
@@ -566,7 +567,19 @@ pub trait TimelineHost: Sized + 'static {
     /// Delivery status belongs below its own bubble, even inside a run of user messages.
     fn user_status(&self, _p: &palette::Pal, _id: &str) -> Option<El> { None }
     /// Included in the user-row memo key; a receipt can change without changing the message.
+    /// Multiplayer hosts also fold each prompt's author and reactions in.
     fn user_status_version(&self, _id: &str) -> u64 { 0 }
+    /// Another human wrote prompt `id`: it sits left in their tint under `[avatar] Name`.
+    /// `None` (the viewer's own or a single-player prompt) keeps the right-aligned bubble.
+    fn message_author(&self, _id: &str) -> Option<social::Author> { None }
+    /// Synced emoji reactions under prompt `id` (`🚀 2`), in display order.
+    fn message_reactions(&self, _id: &str) -> Vec<social::Reaction> { Vec::new() }
+    /// `@name` in a prompt is a person: their pill tint ([`social::tint`]).
+    fn mention_tint(&self, _name: &str) -> Option<u8> { None }
+    /// The viewer may toggle reactions on prompt `id` (adds the quick-react bar).
+    fn can_react(&self, _id: &str) -> bool { false }
+    /// Toggles the viewer's `emoji` reaction on prompt `id`.
+    fn react(&mut self, _id: &str, _emoji: &str, _tx: &mut Tx) {}
 
     fn inbox_for(&self, _session: &str) -> Option<&Inbox> {
         None
@@ -717,24 +730,24 @@ pub trait TimelineHost: Sized + 'static {
     fn record_cache_lookup(&self, _hit: bool) {}
 }
 
-/// Full timeline region: virtualized message stack, stationary top/bottom edge overlays, live
-/// overlay scroll bar, and floating `pills` + "Jump to latest" button. A session `header` is
-/// hoisted as a stationary top-pinned overlay above `jump::over` so `scroll-{id}` stays sticky-free.
+/// Full timeline region with an optional in-scroll header, edge fades, overlay scroll bar,
+/// and floating `pills` + "Jump to latest". Stationary identity headers use `timeline_with_top`.
 pub fn timeline_area<S: TimelineHost>(s: &S, p: &palette::Pal, id: &str, t: Option<&Transcript>, pills: Vec<El>, header: Option<El>) -> El {
     style::set_content_w(s.content_width());
+    style::Rows::of(s);
     let lane = jump::lane(!pills.is_empty());
-    let top = if header.is_some() { style::HEADER_H } else { 0.0 };
-    let body = jump::over(s, p, id, timeline::timeline_with_top(s, p, id, t, lane, top), pills, top);
-    let Some(hdr) = header else { return body };
-    col().key("timeline-stack").grow(1.0).shrink().min_h(0.0).w_full()
-        .child(col().key("session-header-overlay").pin(Some(0.0), Some(0.0), Some(0.0), None).paint_order(1).corners([10.0, 10.0, 0.0, 0.0]).fill(p.bg_base).child(hdr))
-        .child(body)
+    jump::over(s, p, id, timeline::timeline(s, p, id, t, lane, header), pills, 0.0)
 }
 
 /// Read-only session timeline region (`timeline_area` with no composer activity pills).
 pub fn read_only<S: TimelineHost>(s: &S, p: &palette::Pal, id: &str, t: Option<&Transcript>) -> El {
+    read_only_with_header(s, p, id, t, None)
+}
+
+/// Read-only timeline with an in-flow top slot, e.g. a compact "Load older" button.
+pub fn read_only_with_header<S: TimelineHost>(s: &S, p: &palette::Pal, id: &str, t: Option<&Transcript>, header: Option<El>) -> El {
     diagram::prepare(s);
-    timeline_area(s, p, id, t, Vec::new(), None)
+    timeline_area(s, p, id, t, Vec::new(), header)
 }
 
 /// Modal overlays opened from timeline rows (full-size image viewer, Mermaid diagram lightbox and

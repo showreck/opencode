@@ -47,7 +47,7 @@ pub(super) fn project_inner(
     // Rows stand above a span that doesn't start the transcript.
     let base = range.start > 0;
     let older = inp.older() || base;
-    let mut out = SpanBuilder::new(inp.timeline_tiles(), older);
+    let mut out = SpanBuilder::new(inp.layout(), older);
     let shown = inp.shown();
     let fork_at = inp.fork_at();
     let messages = &t.messages[..shown];
@@ -486,7 +486,7 @@ pub(super) fn project_inner(
                             tail: if prompt_lead == rhythm::PromptLead::None {
                                 tail
                             } else {
-                                tail - rhythm::PROMPT_LEAD
+                                tail - inp.layout().lead()
                             },
                             prompt_lead,
                             busy: tail_busy,

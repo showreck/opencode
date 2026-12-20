@@ -20,12 +20,14 @@ use crate::TimelineHost;
 use crate::palette::Pal;
 
 mod heading;
+mod activity;
+pub(crate) use activity::Rows;
 mod outline;
 mod reasoning;
 mod wrap;
 
 pub(crate) use self::reasoning::{
-    THOUGHT, TRIGGER_INSET, ThoughtStreamMeta, reasoning_in_row, thought_font, thought_height_hint,
+    THOUGHT, ThoughtStreamMeta, reasoning_in_row, thought_font, thought_height_hint,
 };
 pub use self::reasoning::{ThoughtPart, reasoning, reasoning_at};
 

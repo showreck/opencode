@@ -31,6 +31,7 @@ pub(super) trait Host {
     fn timeline_detail(&self) -> Detail;
     fn wrap_code_blocks(&self) -> bool;
     fn timeline_tiles(&self) -> bool;
+    fn compact_activity_rows(&self) -> bool;
     fn content_width(&self) -> f32;
     fn media_store(&self) -> &MediaStore;
     fn fold_user_messages(&self) -> bool;
@@ -70,7 +71,10 @@ impl<S: TimelineHost> Host for S {
         <S as TimelineHost>::wrap_code_blocks(self)
     }
     fn timeline_tiles(&self) -> bool {
-        <S as TimelineHost>::timeline_tiles(self)
+        crate::style::Rows::of(self).tiles
+    }
+    fn compact_activity_rows(&self) -> bool {
+        crate::style::Rows::of(self).compact
     }
     fn content_width(&self) -> f32 {
         <S as TimelineHost>::content_width(self)
@@ -220,7 +224,7 @@ pub(super) fn layout(s: &dyn Host, p: &Pal, scroll_key: &str) -> LayoutInfo {
         opencode_ui::readability::stamp(),
         opencode_i18n::locale().id(),
         s.timeline_detail(),
-        [s.wrap_code_blocks(), s.timeline_tiles()],
+        [s.wrap_code_blocks(), s.timeline_tiles(), s.compact_activity_rows()],
     )
         .hash(&mut h);
     let widthless = h.finish();
@@ -657,6 +661,10 @@ pub(super) fn estimate(
                 })
                 .flatten()
         }
+        RowContent::Turn { pt, detail, .. } if s.compact_activity_rows() && matches!(detail.kind,
+            TurnRowKind::Group { .. } | TurnRowKind::Thought { .. } | TurnRowKind::Subagent { .. }
+            | TurnRowKind::Events { .. } | TurnRowKind::Calls { kind: crate::turns::Calls::One | crate::turns::Calls::Reads, .. }
+        ) => Some(pt + crate::style::Rows::current().height()),
         RowContent::Turn { start, detail, .. } if !r.streaming && !detail.live => {
             if detail.has_mcp_app && s.mcp_apps_enabled(&t.session) {
                 let locs: &[Loc] = match &detail.kind {

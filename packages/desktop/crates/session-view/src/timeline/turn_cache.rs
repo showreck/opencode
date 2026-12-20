@@ -31,7 +31,7 @@ const REST_KEPT: usize = 4;
 #[cfg(target_arch = "wasm32")]
 const REST_KEPT: usize = 1;
 
-type Flags = (Detail, bool, bool, bool, bool, u32);
+type Flags = (Detail, bool, bool, bool, crate::style::Rows, u32);
 
 pub(super) struct Chunk {
     pub(super) end: usize,
@@ -72,14 +72,14 @@ fn flags_of(
     script_diffs: bool,
     flatten: bool,
     turn_diffs: bool,
-    tiles: bool,
+    layout: crate::style::Rows,
 ) -> Flags {
     (
         *detail,
         script_diffs,
         flatten,
         turn_diffs,
-        tiles,
+        layout,
         crate::scroller::device_scale().to_bits(),
     )
 }
@@ -90,7 +90,7 @@ pub(super) struct TurnCacheHost<'a> {
     pub(super) version: Option<u64>,
     pub(super) revert: Option<&'a str>,
     pub(super) stopped: bool,
-    pub(super) tiles: bool,
+    pub(super) layout: crate::style::Rows,
     pub(super) changed_from: &'a dyn Fn(u64) -> Option<usize>,
 }
 
@@ -114,7 +114,7 @@ pub(super) fn prefix(
     if detail.placement(Category::Commentary) != Placement::Separate {
         return None;
     }
-    let flags = flags_of(detail, script_diffs, flatten, turn_diffs, host.tiles);
+    let flags = flags_of(detail, script_diffs, flatten, turn_diffs, host.layout);
     let lookup = (
         host.source_id,
         t.session.as_str(),
@@ -174,7 +174,7 @@ pub(super) fn rows(
     let total_len = (prefix_end - start) + steps.len();
     // With grouped/hidden commentary, future calls can change placement before the suffix.
     // The ordinary fold remains the authority for those turns and for unversioned hosts.
-    let tiles = host.tiles;
+    let layout = host.layout;
     let visible = &t.messages[..t.visible_len(host.revert)];
     let stopped = end == visible.len() && host.stopped;
     let phase = turns::Phase::of(steps, live, stopped);
@@ -199,13 +199,13 @@ pub(super) fn rows(
             detail,
             script_diffs,
             flatten,
-            tiles,
+            layout,
         );
     };
     let source_id = host.source_id;
     let msg_id = t.messages[start].id();
     let lookup = (source_id, t.session.as_str(), msg_id);
-    let flags = flags_of(detail, script_diffs, flatten, turn_diffs, tiles);
+    let flags = flags_of(detail, script_diffs, flatten, turn_diffs, layout);
     let mut turn = TURNS
         .with_borrow_mut(|cache| cache.remove(&lookup as &dyn TurnKey))
         .filter(|k| k.start == start && k.flags == flags)
@@ -262,7 +262,7 @@ pub(super) fn rows(
             detail,
             script_diffs,
             flatten,
-            tiles,
+            layout,
         );
         blocks += chunk.blocks;
         cursor = next;
@@ -288,7 +288,7 @@ pub(super) fn rows(
         detail,
         script_diffs,
         flatten,
-        tiles,
+        layout,
     );
     turn.version = version;
     let key = OwnedTurnKey(source_id, t.session.clone(), msg_id.to_owned());
