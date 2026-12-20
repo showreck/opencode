@@ -24,7 +24,7 @@ const MIN_ESTIMATE_COL_W: f32 = 160.0;
 const MIN_ROW_ESTIMATE: f32 = PROSE_LINE_H;
 const MAX_ESTIMATE: f32 = 4096.0;
 // Conservative per-line floors (pt), strictly below actual typography:
-// prose `MD` 22.4 / `MD_H` 21.0..25.5 (>= 19.0 pt after `prose_bottom_trim`),
+// prose `MD` 21.5 / `MD_H` 20.5..27.0 (>= 18.0 pt after `prose_bottom_trim`),
 // code `CODE` 20.0 (+24 pad omitted), table header 34.0 / body 36.0, bubble `BUBBLE` 21.0 (+16 pad).
 const PROSE_LINE_H: f32 = 18.0;
 const CODE_LINE_H: f32 = 18.0;

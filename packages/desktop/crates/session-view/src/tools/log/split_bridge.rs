@@ -447,7 +447,7 @@ pub(in crate::tools) fn open_card_console<S: TimelineHost>(
     let (cmd, fold, retry_key) = match args.command {
         Some((cmd, d, _)) => (
             Some(cmd),
-            ConsoleFold::Command(CommandFold::new(crate::disclosure::springing(s), s.knobs(), d)),
+            ConsoleFold::Command(CommandFold::new(crate::disclosure::springing(s), s.knobs(), d, crate::style::Rows::of(s))),
             d.open().then(|| hash_key(b'l', args.session, args.id)),
         ),
         None => (None, ConsoleFold::Static, None),
@@ -493,7 +493,7 @@ pub(in crate::tools) fn open_card_output_view<S: TimelineHost>(
     {
         return (h.output_view)(p, session, id, raw, shell);
     }
-    let (font, ink, lh) = if shell { (TOOL_CODE, p.muted, DEFAULT_LINE_H) } else { (MD, p.text, 22.4) };
+    let (font, ink, lh) = if shell { (TOOL_CODE, p.muted, DEFAULT_LINE_H) } else { (MD, p.text, 21.5) };
     if raw.strip_suffix('\n').unwrap_or(raw).is_empty() {
         return readable(p, text(String::new()).font(font).color(ink)).w_full().min_h(lh);
     }
