@@ -83,6 +83,7 @@ pub(super) const RUN_OUTPUT_AFTER: u16 = 1 << 12;
 
 pub(crate) struct GroupPlan {
     pub(super) heading: Heading,
+    pub(super) layout: crate::style::Rows,
     pub(crate) at: Rc<GroupLocs>,
     pub(crate) runs: Box<[(usize, usize)]>,
     pub(super) run_flags: Box<[u16]>,
@@ -158,16 +159,17 @@ impl GroupPlan {
         placement.after_changes.extend(extra.iter().copied());
         let runs = plan(steps, prefix).into_boxed_slice();
         let keys = runs.iter().map(|&(i, _)| item_key(steps, &at, i)).collect();
+        let layout = crate::style::Rows::current();
         let edges = runs.iter().map(|&(i, n)| {
             let slice = &steps[i..i + n];
-            (step_head(slice), s.step_foot(session, live, slice, &placement.after_changes, &placement.output_after))
+            (step_head(slice, layout), s.step_foot(session, live, slice, &placement.after_changes, &placement.output_after))
         }).collect();
         let files = steps.iter().any(|st| file_tool(st) || matches!(st, Step::Change { msg, file, .. }
             if s.is_expandable(session, msg, file)));
         let deps = Rc::new(s.dependencies(session, steps));
         let run_flags = runs.iter().map(|&(i, n)| compute_run_flags(&steps[i..i + n], &placement.after_changes, &placement.output_after, deps.fallback, &|sl| s.has_open_fallback(session, sl))).collect();
         Self {
-            heading, at, runs, run_flags, keys, edges, files, open_thought: s.has_open_thought(steps),
+            heading, layout, at, runs, run_flags, keys, edges, files, open_thought: s.has_open_thought(steps),
             after: placement.after_changes.into_iter().map(str::to_owned).collect(),
             output: placement.output_after.into_iter().map(|(k, m)| (k, m.into_owned())).collect(),
             deps,
@@ -179,6 +181,7 @@ impl GroupPlan {
         s: &S, session: &str, steps: &[Step], at: Rc<GroupLocs>, live: bool, extra: &HashSet<&str>,
         prefix: &[(usize, usize)],
     ) -> Self {
+        crate::style::Rows::of(s);
         Self::new_ops(s, session, steps, at, live, extra, prefix)
     }
 

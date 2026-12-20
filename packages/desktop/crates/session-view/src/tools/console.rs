@@ -22,7 +22,7 @@ use super::{Call, Ctx, Display, Phase, Press, Trigger, body, disclosure, output,
 use crate::TimelineHost;
 use crate::focus::FocusExt;
 use crate::palette::Pal;
-use crate::style::{INSTANT, TOOL_CODE, readable};
+use crate::style::{INSTANT, Rows, TOOL_CODE, readable};
 
 /// Desktop caps a console, a call's input and an error at 240 px and scrolls the rest.
 pub const MAX_H: f32 = 240.0;
@@ -65,20 +65,19 @@ pub fn shell<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, c: &Call) -> El {
         let card = large_output_shell(s, p, cx, c, d, out_len);
         return shell_hover_wrap(trigger(s, p, cx, c, d, t, Press::Toggle(super::key(c.id)), None), card);
     }
-    // Open, the console starts the small gap under the trigger's line, which ends 6 above the
-    // trigger's foot (`timeline-next.css:395-402`, `:486-494`).
+    let gap = Rows::of(s).header_pad();
     let (line, decorated) = super::trigger_line(s, p, cx, c, d, t, Press::Toggle(super::key(c.id)), None);
     if command.is_empty() {
         return disclosure(s, line, d, || {
             let out = shell_notice::current_output_shared(s, Some(cx.session), c);
-            body(console(s, p, cx.session, c.id, None, out.as_str(), out.arc()), false, GAP)
+            body(console(s, p, cx.session, c.id, None, out.as_str(), out.arc()), false, gap)
         });
     }
     // Keep the command's path through the viewport even when folded. Only the open
     // or closing card needs output, scrolling, copy buttons or a ring.
     let out = if d.mounted() { shell_notice::current_output_shared(s, Some(cx.session), c) } else { shell_notice::SharedOutput::EMPTY };
     let card = console(s, p, cx.session, c.id, Some((command, d, decorated)), out.as_str(), out.arc());
-    let slot = crate::disclosure::body_slot(crate::disclosure::reveal(s.knobs(), body(card, false, GAP)), !d.open());
+    let slot = crate::disclosure::body_slot(crate::disclosure::reveal(s.knobs(), body(card, false, gap)), !d.open());
     // The moving viewport crosses the trigger. Keep the trigger clickable for a reversal.
     shell_hover_wrap(line.paint_order(1), slot)
 }
@@ -152,8 +151,6 @@ fn shell_hover_wrap(first: El, second: El) -> El {
     col().w_full().hover_group_focus().child(first).child(second)
 }
 
-const GAP: f32 = crate::timeline::rhythm::S - 6.0;
-
 /// Move the clip with the ink in row coordinates. Counter-shift the stack so the
 /// output, copy buttons and section fills stay put. The scrolling ancestor then
 /// contributes exactly once, including on a reversal at the pinned end.
@@ -162,30 +159,31 @@ pub(in crate::tools) struct CommandFold {
     dy: f32,
     motion: rune::Anim,
     display: Display,
+    rows: Rows,
 }
 
 impl CommandFold {
     #[inline(never)]
-    pub(in crate::tools) fn new(springing: bool, knobs: &rune_knobs::Knobs, display: Display) -> Self {
+    pub(in crate::tools) fn new(springing: bool, knobs: &rune_knobs::Knobs, display: Display, rows: Rows) -> Self {
         let motion = if springing { crate::disclosure::fold(knobs).into() } else { INSTANT };
         let dy = if display.open() {
             0.0
         } else {
-            let top = (28.0 - TOOL_CODE.line_px()) * 0.5 + crate::style::baseline_shift(crate::style::UI, TOOL_CODE);
-            top - (28.0 + GAP + crate::scroller::border_width(RING) + PAD_Y)
+            let top = (rows.height() - TOOL_CODE.line_px()) * 0.5 + crate::style::baseline_shift(crate::style::UI, TOOL_CODE);
+            top - (rows.height() + rows.header_pad() + crate::scroller::border_width(RING) + PAD_Y)
         };
-        Self { dy, motion, display }
+        Self { dy, motion, display, rows }
     }
 
     #[inline(never)]
-    fn collapsed_ink(p: &Pal, cmd: &str, virtualized: bool) -> El {
+    fn collapsed_ink(color: rune::Color, cmd: &str, virtualized: bool) -> El {
         // Preserve whitespace and the first soft break. Even Wide fits far
         // fewer than 256 mono cells. Only shorten a printable ASCII prefix;
         // otherwise keep the first line up to the log's own chunk boundary.
         let end = if virtualized { cmd.floor_char_boundary(VIRTUAL_CHUNK_BYTES.min(cmd.len())) } else { cmd.len() };
         let line = cmd[..end].split('\n').next().unwrap_or_default();
         let head = line.get(..256).filter(|s| s.bytes().all(|b| b.is_ascii_graphic() || b == b' ')).unwrap_or(line);
-        let first = text(head.to_owned()).font(TOOL_CODE).color(p.text).wrap_anywhere();
+        let first = text(head.to_owned()).font(TOOL_CODE).color(color).wrap_anywhere();
         // Keep the first log row's path without mounting a nested virtual list.
         if virtualized { col().child(first.key("0").w_full()) } else { first }
     }
@@ -212,7 +210,7 @@ impl CommandFold {
                 None => {
                     // The trigger mirrors but the console and its offset are physical.
                     // Give the ink back both end insets so it wraps at the open width.
-                    let title_gap = rune::text::measure(opencode_i18n::t!("ui.tool.shell"), &[], crate::style::UI, None).0 + 6.0;
+                    let title_gap = self.rows.icon_width() + rune::text::measure(opencode_i18n::t!("ui.tool.shell"), &[], crate::style::UI, None).0 + 6.0;
                     let arrow_gap = 16.0 + 6.0;
                     let inset = PAD_X + crate::scroller::border_width(RING);
                     let trim = (title_gap + arrow_gap - 2.0 * inset).max(0.0);
@@ -389,12 +387,12 @@ pub fn console<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &str, command
         && !d.mounted()
         && out.is_empty()
     {
-        let f = CommandFold::new(crate::disclosure::springing(s), s.knobs(), d);
+        let f = CommandFold::new(crate::disclosure::springing(s), s.knobs(), d, Rows::of(s));
         // A shimmering Shell title has the ordinary label width. Its static
         // replacement uses a heavier font, so keep measuring that case.
         let bold = d.busy() && (s.reduced_motion() || s.software_decorative_reduced());
         let virtualized = exceeds_inline_console(cmd);
-        let words = f.wrap_words(p, id, CommandFold::collapsed_ink(p, cmd, virtualized), None, virtualized, decorated || bold);
+        let words = f.wrap_words(p, id, CommandFold::collapsed_ink(f.rows.ink(p, d.phase == Phase::Errored), cmd, virtualized), None, virtualized, decorated || bold);
         let stack = col().key("bash-body").w_full().child(col().key("command").w_full().child(section_text(p, words, 0.0)));
         return console_shell(p, stack, ConsoleFold::Command(f), false);
     }

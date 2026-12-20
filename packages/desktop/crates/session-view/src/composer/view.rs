@@ -186,7 +186,10 @@ struct PromptFieldSpec<'a> {
 
 #[inline(never)]
 fn prompt_field_face(p: &Pal, spec: PromptFieldSpec<'_>) -> El {
-    let mut prompt = prompt_dir(crate::style::field(spec.edit, spec.prompt_font), spec.shell)
+    // A long unbroken word (a URL, a hash, `Aaaa…`) breaks at the field's width instead of
+    // running past the composer's edge (`overflow-wrap: anywhere`).
+    let field = crate::style::field(spec.edit, spec.prompt_font).wrap_anywhere();
+    let mut prompt = prompt_dir(field, spec.shell)
         .key("prompt")
         .label_static(opencode_i18n::t!("ui.promptInput.label"))
         .landmark_entry();
@@ -226,6 +229,28 @@ fn prompt_field_face(p: &Pal, spec: PromptFieldSpec<'_>) -> El {
         .selection_style(p.field_selection)
         .spellcheck(spec.spellcheck)
         .enter_key_hint(prompt_enter_key_hint())
+        // A touch keyboard's Return is the `Enter` key it shows: a new line, never a send (the
+        // Send button sends; a hardware keyboard's primary+Return still does). Desktop keeps
+        // Return = send, Shift+Return = new line.
+        .return_inserts_newline(opencode_ui::style::touch_controls())
+}
+
+thread_local! {
+    static SCROLLED_END: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Scrolls `editor-scroll` to its end once per new [`ComposerHost::composer_scroll_to_end`]
+/// stamp, from the content's layout: it lands after the appended text grew the editor, and
+/// after a freshly remounted editor (a phone face swap) has its first layout.
+fn scroll_to_end<S: ComposerHost + 'static>(pad: El, stamp: u64) -> El {
+    if stamp == 0 || SCROLLED_END.get() == stamp {
+        return pad;
+    }
+    pad.on_layout_tx(move |_: &mut S, _, tx: &mut rune::Tx| {
+        if SCROLLED_END.replace(stamp) != stamp {
+            tx.scroll_to_y("editor-scroll", f32::MAX);
+        }
+    })
 }
 
 #[inline(never)]
@@ -493,7 +518,7 @@ fn finish_prompt_pad<S: ComposerHost>(s: &S, p: &Pal, prep: PromptPadPrep<'_>) -
             s.composer_send(tx);
         }
     });
-    prompt_pad_frame(p, prompt, prep.fade, prep.ghost, prep.empty)
+    scroll_to_end::<S>(prompt_pad_frame(p, prompt, prep.fade, prep.ghost, prep.empty), s.composer_scroll_to_end())
 }
 
 fn build_prompt_pad<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {

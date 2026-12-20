@@ -236,7 +236,7 @@ fn travel_in(ends: &Ends, active_id: Option<&str>, row: &str, hint: f32) -> f32 
             .header_height(&format!("{row}/bar"))
             .unwrap_or(crate::compaction::WORDS)
     } else {
-        28.0
+        crate::style::Rows::current().height()
     };
     // Less the header the row keeps while shut (`bar`'s drawn `over + WORDS + under`, else 28 pt).
     marks.height(row).map_or(hint, |h| (h - head).max(0.0))
@@ -292,8 +292,7 @@ fn pinned_end_viewport(s: &dyn DisclosureOps) -> Option<f32> {
         .filter(|&vh| vh > 0.0)
 }
 
-/// The height a planned row is taken at when a caller knows only the row count: a 28 pt trigger
-/// plus its 4 pt gap (`turns::ROW_MIN_H`).
+/// Fallback for an invalid height from the backward walk.
 const TAIL_ROW_H: f32 = 32.0;
 
 #[inline(never)]
@@ -611,7 +610,8 @@ pub(super) fn toggle_group_rows(
         GroupTailPlan::Fold => None,
         GroupTailPlan::Ready(range) => Some(range),
         GroupTailPlan::Measure(vh) => {
-            tail_skip_by(vh, rows, &mut |_| TAIL_ROW_H).map(|skip| (skip, rows))
+            let stride = crate::style::Rows::current().stride();
+            tail_skip_by(vh, rows, &mut |_| stride).map(|skip| (skip, rows))
         }
     };
     finish_group_press(s, tx, None, key, hint, range);

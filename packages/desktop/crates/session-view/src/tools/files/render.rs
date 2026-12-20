@@ -118,7 +118,9 @@ const _: Option<&dyn FileOps> = None;
 impl<S: TimelineHost> FileOps for S {
     fn empty_group_trigger(&self, p: &Pal, cx: Ctx<'_>, first: &Call<'_>, pending: &Call<'_>, title: &'static str) -> El {
         let d = Display::of(self, cx, pending, false);
-        still(trigger(self, p, cx, first, d, Trigger { title: title.into(), ..Default::default() }, Press::None, None))
+        // Before a diff arrives, compact rows can already name the input file.
+        let subtitle = if <S as TimelineHost>::compact_activity_rows(self) { first.summary().input.path().map(str::to_owned) } else { None };
+        still(trigger(self, p, cx, first, d, Trigger { title: title.into(), subtitle, ..Default::default() }, Press::None, None))
     }
     fn knobs(&self) -> &Knobs { <S as TimelineHost>::knobs(self) }
     fn session_relative<'p>(&self, session: &str, path: &'p str) -> &'p str { session_relative(self, session, path) }

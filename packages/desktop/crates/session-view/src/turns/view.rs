@@ -20,25 +20,9 @@ use super::{Loc, Step, file_like, grouped_read, named_skill, source_call_id};
 use crate::TimelineHost;
 use crate::activity::{events, label as activity};
 use crate::palette::Pal;
+use crate::style::Rows;
 
-/// Between an open group's label and its first step, and between items inside an open group:
-/// 16 from text to text (`--tool-content-gap: var(--timeline-gap-s)`,
-/// `context-tool-group-list { gap: var(--timeline-gap-s) }`, `timeline-next.css:416,426-427,475-486`,
-/// `opencode#67760`).
-const GROUP_GAP: f32 = crate::timeline::rhythm::S;
 const STEP_INSET: f32 = 14.0;
-/// A 28 pt trigger's empty vertical overhang on each side of its 16 pt line
-/// (`timeline-next.css:402` uses `padding-block: 6px; margin-block: -6px`; Rune keeps the 28 pt
-/// box and subtracts each row's overhang from the gap between rows).
-pub(super) use crate::style::TRIGGER_INSET;
-/// Solid room below an open group's 28 pt trigger to where its first item's visible content (and
-/// any stuck file header) starts: `GROUP_GAP` less the trigger's 6 pt bottom overhang
-/// (`timeline-next.css:487-494`, `16 + 6 + 20 = 42` total below `sticky_top`).
-const HEADER_PAD: f32 = GROUP_GAP - TRIGGER_INSET;
-/// Conservative minimum vertical stride of one planned row inside an open group: a 28 pt trigger
-/// plus its 4 pt inter-row gap (`GROUP_GAP - 2 * TRIGGER_INSET`, 16 pt text-to-text). Used both
-/// for the pinned-end tall-open tail glide and as the collapse sweep fallback.
-pub(super) const ROW_MIN_H: f32 = 28.0 + (GROUP_GAP - 2.0 * TRIGGER_INSET);
 /// Above this many planned rows an open group mounts its steps via `virtual_rows_key_with`
 /// (matching `tools::diff`'s `VIRTUAL = 64`). Smaller groups render as plain keyed children so
 /// they do not register a nested virtual list on the outer timeline scroll viewport and block
@@ -233,6 +217,9 @@ mod ops {
             trigger.on_press(move |s: &mut S, tx: &mut rune::Tx| super::super::heights::press_group(s, tx, &session, &key))
         }
         fn build_words(&self, p: &Pal, a: WordsCall<'_>) -> El {
+            // Compact rows mute the group's words like every other activity label.
+            let label = if crate::style::Rows::current().compact { Pal { text: p.muted, ..*p } } else { *p };
+            let p = &label;
             match a.heading {
                 Heading::Activity { activity, script_failed } => activity_words(self, p, a.session, a.key, activity, a.live, *script_failed),
                 Heading::Notice(n) => n.words(self, p),
@@ -249,7 +236,7 @@ mod ops {
             let list = finish_group_list(
                 v.prep.list_base.virtual_rows_key_with(
                     v.count,
-                    36.0,
+                    if crate::style::Rows::current().compact { crate::style::Rows::current().stride() } else { 36.0 },
                     move |_: &S, j, emit| emit(row_keys.keys[skip + j].as_str()),
                     move |s: &S, j| build_virtual_row_ops(s, &pal, &spec, j),
                 ),
@@ -403,7 +390,7 @@ fn build_group_header(
         let files = plan.is_some_and(|p| p.files);
         let open_thought = plan.is_some_and(|p| p.open_thought);
         let sticky = crate::style::sticky_top();
-        let trigger = chrome::apply_open_trigger_chrome(p, trigger, sticky, files, open_thought);
+        let trigger = chrome::apply_open_trigger_chrome(p, trigger, sticky, files, open_thought, Rows::current());
         let (anc, tracked) = with_key(format_args!("{key}/trigger"), |hk| {
             track_header(hk, sticky, trigger)
         });
@@ -477,6 +464,7 @@ fn prepare_open_group(
     let version = chrome::hash_group_rows_version(
         key,
         keys,
+        Rows::current().compact,
         flat,
         flatten,
         stamps.media,
@@ -669,38 +657,25 @@ pub(super) fn item_key(steps: &[Step], at: &[Loc], i: usize) -> String {
     }
 }
 
-/// How far inside its box an open group's row visually starts (`TRIGGER_INSET` for a 28 pt
+/// How far inside its box an open group's row visually starts (the trigger inset for a
 /// trigger, `0.0` for a bordered file card, top half-leading for commentary prose).
-pub(super) fn step_head(steps: &[Step]) -> f32 {
+pub(super) fn step_head(steps: &[Step], rows: Rows) -> f32 {
     let Some(first) = steps.first() else {
-        return TRIGGER_INSET;
+        return rows.inset();
     };
     match first {
-        st if is_work(st) => TRIGGER_INSET,
-        Step::Thought { .. } => TRIGGER_INSET,
+        st if is_work(st) => rows.inset(),
         Step::Notice(_) => 0.0,
         Step::Text { body } => crate::timeline::rhythm::prose_top_inset_prose(body),
-        st if grouped_read(st) || named_skill(st) => TRIGGER_INSET,
-        _ if file_like(first) => {
-            if file_run_head_is_card(steps) {
-                0.0
-            } else {
-                TRIGGER_INSET
-            }
-        }
-        st if st.tool_ref().is_some() => TRIGGER_INSET,
-        Step::Change { .. } => {
-            if file_step_is_card(first) {
-                0.0
-            } else {
-                TRIGGER_INSET
-            }
-        }
-        _ => TRIGGER_INSET,
+        st if grouped_read(st) || named_skill(st) => rows.inset(),
+        _ if file_like(first) && file_run_head_is_card(steps) => 0.0,
+        st if st.tool_ref().is_some() => rows.inset(),
+        Step::Change { .. } if file_step_is_card(first) => 0.0,
+        _ => rows.inset(),
     }
 }
 
-/// How far inside its box an open group's row visually ends (`TRIGGER_INSET` for a 28 pt
+/// How far inside its box an open group's row visually ends (the inset for a
 /// trigger or thought row whose open prose trim lives inside `body_slot`; `0.0` for a card,
 /// flat/open execute, or open tool body; bottom half-leading for commentary prose).
 pub(super) fn step_foot<S: TimelineHost>(
