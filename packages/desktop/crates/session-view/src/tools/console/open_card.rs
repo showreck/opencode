@@ -322,19 +322,20 @@ fn highlighted_code<S: TimelineHost>(p: &Pal, raw: &str, lang: &'static str, lim
 
 fn command_words<S: TimelineHost>(f: CommandFold, p: &Pal, id: &str, cmd: &str, decorated: bool) -> El {
     let virtualized = exceeds_inline_console(cmd);
+    let color = f.rows.ink(p, f.display.phase == super::super::Phase::Errored);
     let wrapped = || if virtualized {
-        log::rows::<S>(p, cmd, TOOL_CODE, p.text, false, TOOL_CODE.line_px())
+        log::rows::<S>(p, cmd, TOOL_CODE, color, false, TOOL_CODE.line_px())
     } else {
-        text(cmd).font(TOOL_CODE).color(p.text).wrap_anywhere()
+        text(cmd).font(TOOL_CODE).color(color).wrap_anywhere()
     };
-    let ink = if f.display.mounted() { wrapped() } else { CommandFold::collapsed_ink(p, cmd, virtualized) };
+    let ink = if f.display.mounted() { wrapped() } else { CommandFold::collapsed_ink(color, cmd, virtualized) };
     let measure_node = (!f.display.open() && f.display.shutting).then(wrapped);
     f.wrap_words(p, id, ink, measure_node, virtualized, decorated)
 }
 
 pub(in crate::tools) fn open_console<S: TimelineHost>(s: &S, p: &Pal, args: OpenConsoleArgs<'_>) -> El {
     let mut stack = col().key("bash-body").w_full();
-    let fold = args.command.map(|(_, d, _)| CommandFold::new(crate::disclosure::springing(s), s.knobs(), d));
+    let fold = args.command.map(|(_, d, _)| CommandFold::new(crate::disclosure::springing(s), s.knobs(), d, crate::style::Rows::of(s)));
     if let (Some((cmd, _, decorated)), Some(f)) = (args.command, fold) {
         // A shimmering Shell title has the ordinary label width. Its static
         // replacement uses a heavier font, so keep measuring that case.
@@ -421,7 +422,7 @@ fn excerpt_card_frame(p: &Pal, bytes: usize, save_btn: Option<El>, body_el: El) 
 }
 
 pub(in crate::tools) fn output_view_opt<S: TimelineHost>(p: &Pal, session: &str, id: Option<&str>, raw: &str, shared: Option<Arc<str>>, shell: bool) -> El {
-    let (font, ink, lh) = if shell { (TOOL_CODE, p.muted, 20.0) } else { (crate::style::MD, p.text, 22.4) };
+    let (font, ink, lh) = if shell { (TOOL_CODE, p.muted, 20.0) } else { (crate::style::MD, p.text, 21.5) };
     match log::Excerpt::new(raw) {
         log::Excerpt::Whole(t) => log::visible_shared::<S>(p, t, shared, font, ink, shell, lh),
         log::Excerpt::Ends { first, last, bytes } => {

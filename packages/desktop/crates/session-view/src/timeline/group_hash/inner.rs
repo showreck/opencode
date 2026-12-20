@@ -72,7 +72,7 @@ impl<S: TimelineHost> Host for S {
         <S as TimelineHost>::record_cache_lookup(self, hit);
     }
     fn timeline_tiles(&self) -> bool {
-        <S as TimelineHost>::timeline_tiles(self)
+        crate::style::Rows::of(self).tiles
     }
     fn is_session_executing(&self, session: &str) -> bool {
         <S as TimelineHost>::is_session_executing(self, session)
